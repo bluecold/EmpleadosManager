@@ -1,0 +1,23 @@
+# dependencias / build
+node_modules/
+.next/
+out/
+dist/
+
+# env (nunca commitear claves)
+.env
+.env.local
+.env*.local
+
+# prisma (el cliente generado no se versiona)
+prisma/generated/
+
+# typescript incremental
+*.tsbuildinfo
+
+# varios
+*.log
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

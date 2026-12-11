@@ -1,0 +1,376 @@
+// Sistema de Gestión de Empleados y Liquidación Interna de Sueldos (PyME - Argentina)
+// Base de datos: PostgreSQL (Supabase en producción, Postgres local en desarrollo).
+// Montos: Decimal(14,2) ARS — nunca float para plata.
+// Fechas calendario: @db.Date (sin hora ni zona horaria).
+
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["relationJoins"]
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// ── Enums ────────────────────────────────────────────────────────────────────
+
+enum AttendanceBonusType {
+  percentage
+  fixed
+
+  @@map("attendance_bonus_type")
+}
+
+enum EmployeeRole {
+  vendedor
+  administrativo
+
+  @@map("employee_role")
+}
+
+enum PayType {
+  monthly
+  hourly
+
+  @@map("pay_type")
+}
+
+/// Método de pago de un registro puntual (adelanto/bono/pago). Sin "mixed".
+enum RecordPaymentMethod {
+  cash
+  transfer
+
+  @@map("record_payment_method")
+}
+
+/// Preferencia de cobro habitual del empleado.
+enum PreferredPaymentMethod {
+  cash
+  transfer
+  mixed
+
+  @@map("preferred_payment_method")
+}
+
+enum AttendanceStatus {
+  worked
+  day_off
+  absent_unjustified
+  absent_justified
+  vacation
+
+  @@map("attendance_status")
+}
+
+enum AdvanceType {
+  advance
+  performance_bonus
+  other_addition
+  other_deduction
+
+  @@map("advance_type")
+}
+
+enum PayrollStatus {
+  draft
+  closed
+
+  @@map("payroll_status")
+}
+
+enum PaymentStatus {
+  pending
+  partial
+  paid
+
+  @@map("payment_status")
+}
+
+/// Perfiles de acceso a la app (login vía Supabase Auth).
+/// Fase 1: solo `admin`. Fase 2: `branch_manager` (encargado, solo su sucursal).
+enum AppUserRole {
+  admin
+  branch_manager
+
+  @@map("app_user_role")
+}
+
+// ── Configuración ────────────────────────────────────────────────────────────
+
+/// Singleton (id = 1): parámetros globales del negocio.
+model GlobalSettings {
+  id                        Int                 @id @default(1)
+  businessName              String              @default("Mi Comercio") @map("business_name")
+  businessLegalName         String?             @map("business_legal_name")
+  receiptFooter             String              @default("Comprobante de liquidación interna - Sin validez fiscal") @map("receipt_footer")
+  attendanceBonusType       AttendanceBonusType @default(percentage) @map("attendance_bonus_type")
+  attendanceBonusValue      Decimal             @default(8.33) @map("attendance_bonus_value") @db.Decimal(12, 2)
+  maxUnjustifiedAbsences    Int                 @default(0) @map("max_unjustified_absences")
+  maxLateArrivals           Int                 @default(3) @map("max_late_arrivals")
+  holidayDivisorMonthly     Decimal             @default(25) @map("holiday_divisor_monthly") @db.Decimal(6, 2)
+  sacMonths                 Int[]               @default([7, 12]) @map("sac_months")
+  createdAt                 DateTime            @default(now()) @map("created_at")
+  updatedAt                 DateTime            @updatedAt @map("updated_at")
+
+  @@map("global_settings")
+}
+
+// ── Estructura ───────────────────────────────────────────────────────────────
+
+model Branch {
+  id           String   @id @default(uuid()) @db.Uuid
+  name         String   @unique
+  address      String?
+  openingHours String?  @map("opening_hours")
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  employees   Employee[]
+  attendances ScheduleAttendance[]
+  appUsers    AppUser[]
+  payrollItems PayrollItem[]
+
+  @@map("branches")
+}
+
+/// Usuario autenticable (Supabase Auth). `supabaseUserId` = auth.users.id (se vincula al primer login si se pre-crea por email).
+model AppUser {
+  id             String       @id @default(uuid()) @db.Uuid
+  supabaseUserId String?      @unique @map("supabase_user_id")
+  email          String       @unique
+  fullName       String?      @map("full_name")
+  role           AppUserRole  @default(admin)
+  branchId       String?      @map("branch_id") @db.Uuid
+  active         Boolean      @default(true)
+  createdAt      DateTime     @default(now()) @map("created_at")
+  updatedAt      DateTime     @updatedAt @map("updated_at")
+
+  branch Branch? @relation(fields: [branchId], references: [id], onDelete: SetNull)
+
+  @@map("app_users")
+  @@index([branchId])
+}
+
+model Holiday {
+  id         String   @id @default(uuid()) @db.Uuid
+  date       DateTime @db.Date
+  name       String
+  multiplier Decimal  @default(2.0) @db.Decimal(5, 2)
+  isLocal    Boolean  @default(false) @map("is_local")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@map("holidays")
+  // Una misma fecha puede tener dos feriados (ej. 02/04: Malvinas + Jueves Santo).
+  // Al liquidar, para una fecha se usa el mayor multiplicador entre los cargados.
+  @@unique([date, name])
+  @@index([date])
+}
+
+// ── Empleados ────────────────────────────────────────────────────────────────
+
+model Employee {
+  id                       String                 @id @default(uuid()) @db.Uuid
+  fullName                 String                 @map("full_name")
+  dni                      String                 @unique
+  phone                    String?
+  birthDate                DateTime?              @map("birth_date") @db.Date
+  address                  String?
+  hireDate                 DateTime               @map("hire_date") @db.Date
+  terminationDate          DateTime?              @map("termination_date") @db.Date
+  branchId                 String                 @map("branch_id") @db.Uuid
+  role                     EmployeeRole           @default(vendedor)
+  payType                  PayType                @default(monthly) @map("pay_type")
+  baseRate                 Decimal                @map("base_rate") @db.Decimal(14, 2)
+  paymentAlias             String?                @map("payment_alias")
+  preferredPaymentMethod   PreferredPaymentMethod @default(transfer) @map("preferred_payment_method")
+  /// Turno habitual: acelera la carga rápida "Marcar asistencia normal".
+  defaultShift             String?                @map("default_shift")
+  /// Horas habituales por jornada: clave para personal por hora en la carga rápida.
+  defaultHours             Decimal?               @map("default_hours") @db.Decimal(5, 2)
+  active                   Boolean                @default(true)
+  createdAt                DateTime               @default(now()) @map("created_at")
+  updatedAt                DateTime               @updatedAt @map("updated_at")
+
+  branch         Branch              @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  salaryHistory  SalaryHistory[]
+  attendances    ScheduleAttendance[]
+  vacations      VacationRecord[]
+  advances       AdvanceBonus[]
+  payrollItems   PayrollItem[]
+
+  @@map("employees")
+  @@index([branchId])
+  @@index([active])
+}
+
+model SalaryHistory {
+  id            String   @id @default(uuid()) @db.Uuid
+  employeeId    String   @map("employee_id") @db.Uuid
+  previousRate  Decimal  @map("previous_rate") @db.Decimal(14, 2)
+  newRate       Decimal  @map("new_rate") @db.Decimal(14, 2)
+  effectiveDate DateTime @map("effective_date") @db.Date
+  notes         String?
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@map("salary_history")
+  @@index([employeeId, effectiveDate])
+}
+
+// ── Asistencia, turnos y vacaciones ──────────────────────────────────────────
+
+model ScheduleAttendance {
+  id              String           @id @default(uuid()) @db.Uuid
+  employeeId      String           @map("employee_id") @db.Uuid
+  /// Sucursal donde efectivamente trabajó ese día (permite cobertura en otra).
+  branchId        String           @map("branch_id") @db.Uuid
+  date            DateTime         @db.Date
+  shiftLabel      String?          @map("shift_label")
+  status          AttendanceStatus @default(worked)
+  hoursWorked     Decimal?         @map("hours_worked") @db.Decimal(6, 2)
+  lateMinutes     Int              @default(0) @map("late_minutes")
+  isHoliday       Boolean          @default(false) @map("is_holiday")
+  /// 1 = jornada completa en feriado, 0.5 = media jornada (solo mensual).
+  holidayFraction Decimal          @default(1) @map("holiday_fraction") @db.Decimal(4, 2)
+  notes           String?
+  /// Adjunto privado en Supabase Storage (ej. certificado médico de falta justificada).
+  attachmentPath  String?          @map("attachment_path")
+  attachmentName  String?          @map("attachment_name")
+  createdAt       DateTime         @default(now()) @map("created_at")
+  updatedAt       DateTime         @updatedAt @map("updated_at")
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  branch   Branch   @relation(fields: [branchId], references: [id], onDelete: Restrict)
+
+  @@map("schedule_attendance")
+  @@unique([employeeId, date])
+  @@index([branchId, date])
+  @@index([date])
+}
+
+model VacationRecord {
+  id          String   @id @default(uuid()) @db.Uuid
+  employeeId  String   @map("employee_id") @db.Uuid
+  startDate   DateTime @map("start_date") @db.Date
+  endDate     DateTime @map("end_date") @db.Date
+  daysCount   Int      @map("days_count")
+  notes       String?
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@map("vacation_records")
+  @@index([employeeId, startDate])
+}
+
+// ── Adelantos y conceptos variables ──────────────────────────────────────────
+
+model AdvanceBonus {
+  id            String              @id @default(uuid()) @db.Uuid
+  employeeId    String              @map("employee_id") @db.Uuid
+  periodMonth   Int                 @map("period_month")
+  periodYear    Int                 @map("period_year")
+  type          AdvanceType
+  amount        Decimal             @db.Decimal(14, 2)
+  date          DateTime            @db.Date
+  paymentMethod RecordPaymentMethod @map("payment_method")
+  description   String?
+  createdAt     DateTime            @default(now()) @map("created_at")
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@map("advances_bonuses")
+  @@index([employeeId, periodYear, periodMonth])
+  @@index([periodYear, periodMonth])
+}
+
+// ── Liquidación ──────────────────────────────────────────────────────────────
+
+model Payroll {
+  id          String        @id @default(uuid()) @db.Uuid
+  periodMonth Int           @map("period_month")
+  periodYear  Int           @map("period_year")
+  status      PayrollStatus @default(draft)
+  createdAt   DateTime      @default(now()) @map("created_at")
+  closedAt    DateTime?     @map("closed_at")
+  updatedAt   DateTime      @updatedAt @map("updated_at")
+
+  items PayrollItem[]
+
+  @@map("payrolls")
+  @@unique([periodMonth, periodYear])
+}
+
+model PayrollItem {
+  id              String        @id @default(uuid()) @db.Uuid
+  payrollId       String        @map("payroll_id") @db.Uuid
+  employeeId      String        @map("employee_id") @db.Uuid
+  /// Snapshot al momento de liquidar (el ítem cerrado no depende de datos vivos).
+  branchId        String?       @map("branch_id") @db.Uuid
+  branchName      String?       @map("branch_name")
+  payTypeSnapshot PayType       @map("pay_type_snapshot")
+  baseRateSnapshot Decimal      @map("base_rate_snapshot") @db.Decimal(14, 2)
+  /// Conteos del período usados en el cálculo (auditoría del comprobante).
+  workedDays      Int           @default(0) @map("worked_days")
+  hoursWorked     Decimal       @default(0) @map("hours_worked") @db.Decimal(8, 2)
+  holidayHours    Decimal       @default(0) @map("holiday_hours") @db.Decimal(8, 2)
+  holidayDays     Decimal       @default(0) @map("holiday_days") @db.Decimal(6, 2)
+  unjustifiedAbsences Int       @default(0) @map("unjustified_absences")
+  lateArrivals    Int           @default(0) @map("late_arrivals")
+  vacationDays    Int           @default(0) @map("vacation_days")
+  // Haberes
+  baseAmount      Decimal       @default(0) @map("base_amount") @db.Decimal(14, 2)
+  hoursAmount     Decimal       @default(0) @map("hours_amount") @db.Decimal(14, 2)
+  holidaysAmount  Decimal       @default(0) @map("holidays_amount") @db.Decimal(14, 2)
+  attendanceBonus Decimal       @default(0) @map("attendance_bonus") @db.Decimal(14, 2)
+  performanceBonus Decimal      @default(0) @map("performance_bonus") @db.Decimal(14, 2)
+  otherAdditions  Decimal       @default(0) @map("other_additions") @db.Decimal(14, 2)
+  vacationPlus    Decimal       @default(0) @map("vacation_plus") @db.Decimal(14, 2)
+  sacAmount       Decimal       @default(0) @map("sac_amount") @db.Decimal(14, 2)
+  /// Mejor remuneración del semestre cargada a mano si faltan meses históricos.
+  sacBestRemunerationOverride Decimal? @map("sac_best_remuneration_override") @db.Decimal(14, 2)
+  // Descuentos
+  absencesDeduction Decimal     @default(0) @map("absences_deduction") @db.Decimal(14, 2)
+  advancesDeduction Decimal     @default(0) @map("advances_deduction") @db.Decimal(14, 2)
+  otherDeductions Decimal       @default(0) @map("other_deductions") @db.Decimal(14, 2)
+  // Ajuste manual de pre-liquidación (monto + nota justificativa)
+  manualAdjustmentAmount Decimal @default(0) @map("manual_adjustment_amount") @db.Decimal(14, 2)
+  manualAdjustmentNotes  String? @map("manual_adjustment_notes")
+  // Total y control de pago (único campo editable tras el cierre)
+  netTotal        Decimal       @map("net_total") @db.Decimal(14, 2)
+  paymentStatus   PaymentStatus @default(pending) @map("payment_status")
+  paidCash        Decimal       @default(0) @map("paid_cash") @db.Decimal(14, 2)
+  paidTransfer    Decimal       @default(0) @map("paid_transfer") @db.Decimal(14, 2)
+  createdAt       DateTime      @default(now()) @map("created_at")
+  updatedAt       DateTime      @updatedAt @map("updated_at")
+
+  payroll  Payroll          @relation(fields: [payrollId], references: [id], onDelete: Cascade)
+  employee Employee         @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  branch   Branch?          @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  payments PayrollPayment[]
+
+  @@map("payroll_items")
+  @@unique([payrollId, employeeId])
+  @@index([employeeId])
+  @@index([branchId])
+}
+
+/// Movimientos auditados de pago y anulación sobre un ítem de liquidación cerrada.
+model PayrollPayment {
+  id             String   @id @default(uuid()) @db.Uuid
+  payrollItemId  String   @map("payroll_item_id") @db.Uuid
+  /// Positivo = pago registrado; negativo = anulación/corrección.
+  cashAmount     Decimal  @default(0) @map("cash_amount") @db.Decimal(14, 2)
+  transferAmount Decimal  @default(0) @map("transfer_amount") @db.Decimal(14, 2)
+  notes          String?
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  payrollItem PayrollItem @relation(fields: [payrollItemId], references: [id], onDelete: Cascade)
+
+  @@map("payroll_payments")
+  @@index([payrollItemId, createdAt])
+}
