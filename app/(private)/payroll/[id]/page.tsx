@@ -1,4 +1,5 @@
 import {
+  ArrowLeft,
   Calculator,
   CheckCircle2,
   ChevronDown,
@@ -33,6 +34,8 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { EmployeeAvatar } from "@/components/ui/employee-avatar";
+import { KpiCard } from "@/components/ui/kpi-card";
 import { requireAdminPage } from "@/lib/auth-guard";
 import { formatDate, periodLabel } from "@/lib/dates";
 import { PAYMENT_METHOD_LABELS, PAY_TYPE_LABELS } from "@/lib/labels";
@@ -66,10 +69,20 @@ export default async function PayrollDetailPage({
   const items = payroll.items;
 
   type NumericItemField =
-    | "baseAmount" | "hoursAmount" | "holidaysAmount" | "attendanceBonus"
-    | "performanceBonus" | "otherAdditions" | "vacationPlus" | "sacAmount"
-    | "absencesDeduction" | "advancesDeduction" | "otherDeductions"
-    | "netTotal" | "paidCash" | "paidTransfer";
+    | "baseAmount"
+    | "hoursAmount"
+    | "holidaysAmount"
+    | "attendanceBonus"
+    | "performanceBonus"
+    | "otherAdditions"
+    | "vacationPlus"
+    | "sacAmount"
+    | "absencesDeduction"
+    | "advancesDeduction"
+    | "otherDeductions"
+    | "netTotal"
+    | "paidCash"
+    | "paidTransfer";
   const sumField = (field: NumericItemField) =>
     sumMoneyStrings(items.map((i) => i[field].toString()));
 
@@ -96,9 +109,25 @@ export default async function PayrollDetailPage({
   const pendingTotal = sumMoneyStrings([netTotal, `-${paidTotal}`]);
 
   const paymentBadge = (status: string) => {
-    if (status === "paid") return <Badge variant="success">Pagado</Badge>;
-    if (status === "partial") return <Badge variant="warning">Parcial</Badge>;
-    return <Badge variant="secondary">Pendiente</Badge>;
+    if (status === "paid") {
+      return (
+        <Badge variant="success" dot>
+          Pagado
+        </Badge>
+      );
+    }
+    if (status === "partial") {
+      return (
+        <Badge variant="warning" dot>
+          Parcial
+        </Badge>
+      );
+    }
+    return (
+      <Badge variant="secondary" dot>
+        Pendiente
+      </Badge>
+    );
   };
 
   return (
@@ -109,10 +138,12 @@ export default async function PayrollDetailPage({
             Liquidación · {periodLabel(payroll.periodMonth, payroll.periodYear)}
             {closed ? (
               <Badge variant="success">
-                <Lock className="mr-1 size-3" /> Cerrada
+                <Lock className="size-3" aria-hidden="true" /> Cerrada
               </Badge>
             ) : (
-              <Badge variant="warning">Borrador</Badge>
+              <Badge variant="warning" dot>
+                Borrador
+              </Badge>
             )}
           </h1>
           <p className="text-sm text-muted-foreground">
@@ -123,21 +154,25 @@ export default async function PayrollDetailPage({
         </div>
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" asChild>
-            <Link href="/payroll">Todas las liquidaciones</Link>
+            <Link href="/payroll">
+              <ArrowLeft className="size-4" aria-hidden="true" /> Liquidaciones
+            </Link>
           </Button>
           {!closed && (
             <>
               <form action={recalculatePayrollAction.bind(null, payroll.id)}>
                 <Button type="submit" variant="secondary">
-                  <Calculator className="size-4" /> Recalcular
+                  <Calculator className="size-4" aria-hidden="true" /> Recalcular
                 </Button>
               </form>
               <ConfirmForm
                 action={closePayrollAction.bind(null, payroll.id)}
-                message={`¿Cerrar la liquidación de ${periodLabel(payroll.periodMonth, payroll.periodYear)} por ${formatARS(netTotal)}? Los importes quedan congelados y solo se podrán registrar pagos.`}
+                variant="primary"
+                confirmLabel="Cerrar liquidación"
+                message={`¿Cerrar la liquidación de ${periodLabel(payroll.periodMonth, payroll.periodYear)} por ${formatARS(netTotal)}? Los importes quedarán congelados y solo se podrán registrar pagos.`}
               >
-                <Button type="submit" variant="destructive">
-                  <Lock className="size-4" /> Cerrar liquidación
+                <Button type="submit">
+                  <Lock className="size-4" aria-hidden="true" /> Cerrar liquidación
                 </Button>
               </ConfirmForm>
             </>
@@ -148,41 +183,46 @@ export default async function PayrollDetailPage({
       <PageMessages saved={saved} error={error} />
 
       {closed && (
-        <p className="flex items-start gap-2 rounded-md border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm text-emerald-900">
-          <Lock className="mt-0.5 size-4 shrink-0" />
+        <p className="flex items-start gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50/80 px-4 py-3 text-sm text-emerald-900">
+          <Lock className="mt-0.5 size-4 shrink-0 text-emerald-700" aria-hidden="true" />
           <span>
-            Liquidación cerrada e inmutable. Acá solo se registran pagos (efectivo /
-            transferencia); para corregir un importe hay que reabrir el período fuera del sistema.
+            Liquidación cerrada e inmutable. Desde aquí se emiten los recibos en PDF y se
+            registran pagos en efectivo o transferencia.
           </span>
         </p>
       )}
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Card>
-          <CardContent className="pt-5">
-            <p className="text-xs text-muted-foreground">Total haberes</p>
-            <p className="text-lg font-bold tabular-nums">{formatARS(haberesTotal)}</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="pt-5">
-            <p className="text-xs text-muted-foreground">Total descuentos</p>
-            <p className="text-lg font-bold text-red-700 tabular-nums">− {formatARS(descuentosTotal)}</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="pt-5">
-            <p className="text-xs text-muted-foreground">Neto a pagar</p>
-            <p className="text-lg font-bold tabular-nums">{formatARS(netTotal)}</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="pt-5">
-            <p className="text-xs text-muted-foreground">Pagado / pendiente</p>
-            <p className="text-lg font-bold text-emerald-700 tabular-nums">{formatARS(paidTotal)}</p>
-            <p className="text-xs text-muted-foreground tabular-nums">pendiente {formatARS(pendingTotal)}</p>
-          </CardContent>
-        </Card>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <KpiCard
+          label="Total haberes"
+          accent="slate"
+          value={formatARS(haberesTotal)}
+          hint={`${items.length} recibos calculados`}
+        />
+        <KpiCard
+          label="Total descuentos"
+          accent="crimson"
+          valueTone="crimson"
+          value={`− ${formatARS(descuentosTotal)}`}
+          hint="Faltas, adelantos y otros"
+        />
+        <KpiCard
+          label="Neto a pagar"
+          accent="jade"
+          value={formatARS(netTotal)}
+          hint="Importe total de bolsillo"
+        />
+        <KpiCard
+          label="Pagado"
+          accent="emerald"
+          valueTone="emerald"
+          value={formatARS(paidTotal)}
+          hint={
+            <span className="font-mono">
+              pendiente {formatARS(pendingTotal)}
+            </span>
+          }
+        />
       </div>
 
       {items.length === 0 ? (
@@ -193,242 +233,356 @@ export default async function PayrollDetailPage({
           </CardContent>
         </Card>
       ) : (
-        items.map((item) => {
-          const paidSum = sumMoneyStrings([
-            item.paidCash.toString(),
-            item.paidTransfer.toString(),
-          ]);
-          const remaining = sumMoneyStrings([
-            item.netTotal.toString(),
-            `-${paidSum}`,
-          ]);
-          const presentismoLost =
-            isZero(item.attendanceBonus) &&
-            (item.unjustifiedAbsences > settings.maxUnjustifiedAbsences ||
-              item.lateArrivals > settings.maxLateArrivals);
-          const sacWarning =
-            sacDue && isZero(item.sacAmount) && !item.sacBestRemunerationOverride;
+        <div className="space-y-3">
+          {items.map((item) => {
+            const paidSum = sumMoneyStrings([
+              item.paidCash.toString(),
+              item.paidTransfer.toString(),
+            ]);
+            const remaining = sumMoneyStrings([
+              item.netTotal.toString(),
+              `-${paidSum}`,
+            ]);
+            const presentismoLost =
+              isZero(item.attendanceBonus) &&
+              (item.unjustifiedAbsences > settings.maxUnjustifiedAbsences ||
+                item.lateArrivals > settings.maxLateArrivals);
+            const sacWarning =
+              sacDue && isZero(item.sacAmount) && !item.sacBestRemunerationOverride;
 
-          const concepts: { label: string; amount: string; kind: "add" | "sub" }[] = [];
-          const push = (label: string, v: { toString(): string }, kind: "add" | "sub" = "add") => {
-            if (!isZero(v)) concepts.push({ label, amount: formatARS(v), kind });
-          };
-          push("Sueldo base / horas", item.payTypeSnapshot === "monthly" ? item.baseAmount : item.hoursAmount);
-          push("Feriado trabajado", item.holidaysAmount);
-          push("Presentismo", item.attendanceBonus);
-          push("Bono por desempeño", item.performanceBonus);
-          push("Otras sumas", item.otherAdditions);
-          push("Plus vacacional", item.vacationPlus);
-          push("SAC (aguinaldo)", item.sacAmount);
-          push("Ajuste manual", item.manualAdjustmentAmount);
-          push("Faltas injustificadas", item.absencesDeduction, "sub");
-          push("Adelantos", item.advancesDeduction, "sub");
-          push("Otros descuentos", item.otherDeductions, "sub");
+            const concepts: { label: string; amount: string; kind: "add" | "sub" }[] = [];
+            const push = (
+              label: string,
+              v: { toString(): string },
+              kind: "add" | "sub" = "add",
+            ) => {
+              if (!isZero(v)) concepts.push({ label, amount: formatARS(v), kind });
+            };
+            push(
+              "Sueldo base / horas",
+              item.payTypeSnapshot === "monthly" ? item.baseAmount : item.hoursAmount,
+            );
+            push("Feriado trabajado", item.holidaysAmount);
+            push("Presentismo", item.attendanceBonus);
+            push("Bono por desempeño", item.performanceBonus);
+            push("Otras sumas", item.otherAdditions);
+            push("Plus vacacional", item.vacationPlus);
+            push("SAC (aguinaldo)", item.sacAmount);
+            push("Ajuste manual", item.manualAdjustmentAmount);
+            push("Faltas injustificadas", item.absencesDeduction, "sub");
+            push("Adelantos", item.advancesDeduction, "sub");
+            push("Otros descuentos", item.otherDeductions, "sub");
 
-          return (
-            <Card key={item.id}>
-              <CardHeader className="pb-3">
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div>
-                    <CardTitle className="text-base">
-                      <Link href={`/employees/${item.employeeId}`} className="hover:underline">
-                        {item.employee.fullName}
-                      </Link>
-                    </CardTitle>
-                    <CardDescription>
-                      {item.branchName ?? item.employee.branch.name} ·{" "}
-                      {PAY_TYPE_LABELS[item.payTypeSnapshot]} ·{" "}
-                      {formatARS(item.baseRateSnapshot)}
-                      {item.payTypeSnapshot === "monthly" ? "/mes" : "/hora"}
-                    </CardDescription>
-                  </div>
-                  <div className="text-right">
-                    <p className="text-xs text-muted-foreground">Neto a cobrar</p>
-                    <p className="text-xl font-bold tabular-nums">{formatARS(item.netTotal)}</p>
-                    <div className="mt-1 flex flex-wrap justify-end gap-1">
-                      {presentismoLost && <Badge variant="warning">Sin presentismo</Badge>}
-                      {closed && paymentBadge(item.paymentStatus)}
-                      {closed && (
-                        <Button variant="outline" size="sm" asChild>
-                          <a
-                            href={`/api/payroll/${payroll.id}/items/${item.id}/pdf`}
-                            target="_blank"
-                            rel="noreferrer"
-                            title="Descargar comprobante PDF (para WhatsApp)"
+            return (
+              <Card key={item.id}>
+                <CardHeader className="pb-3">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <EmployeeAvatar name={item.employee.fullName} size="md" />
+                      <div>
+                        <CardTitle className="text-base">
+                          <Link
+                            href={`/employees/${item.employeeId}`}
+                            className="hover:text-primary hover:underline"
                           >
-                            <FileText className="size-4" /> PDF
-                          </a>
-                        </Button>
-                      )}
-                      {sacWarning && (
-                        <Badge variant="warning">
-                          <TriangleAlert className="mr-1 size-3" /> SAC sin mejor remuneración
-                        </Badge>
-                      )}
+                            {item.employee.fullName}
+                          </Link>
+                        </CardTitle>
+                        <CardDescription>
+                          {item.branchName ?? item.employee.branch.name} ·{" "}
+                          {PAY_TYPE_LABELS[item.payTypeSnapshot]} ·{" "}
+                          <span className="font-mono">
+                            {formatARS(item.baseRateSnapshot)}
+                          </span>
+                          {item.payTypeSnapshot === "monthly" ? "/mes" : "/hora"}
+                        </CardDescription>
+                      </div>
+                    </div>
+                    <div className="text-right">
+                      <p className="text-xs text-muted-foreground">Neto a cobrar</p>
+                      <p className="font-mono text-xl font-semibold tracking-tight">
+                        {formatARS(item.netTotal)}
+                      </p>
+                      <div className="mt-1.5 flex flex-wrap items-center justify-end gap-1.5">
+                        {presentismoLost && (
+                          <Badge variant="warning">Sin presentismo</Badge>
+                        )}
+                        {closed && paymentBadge(item.paymentStatus)}
+                        {closed && (
+                          <Button variant="outline" size="sm" asChild>
+                            <a
+                              href={`/api/payroll/${payroll.id}/items/${item.id}/pdf`}
+                              target="_blank"
+                              rel="noreferrer"
+                              title="Descargar comprobante PDF (para WhatsApp)"
+                            >
+                              <FileText className="size-3.5" aria-hidden="true" /> PDF
+                            </a>
+                          </Button>
+                        )}
+                        {sacWarning && (
+                          <Badge variant="warning">
+                            <TriangleAlert className="size-3" aria-hidden="true" /> SAC
+                            sin mejor remuneración
+                          </Badge>
+                        )}
+                      </div>
                     </div>
                   </div>
-                </div>
-              </CardHeader>
-              <CardContent>
-                <details className="group">
-                  <summary className="flex cursor-pointer items-center gap-1 text-sm font-medium text-muted-foreground hover:text-foreground">
-                    Ver detalle
-                    <ChevronDown className="size-4 transition-transform group-open:rotate-180" />
-                  </summary>
-                  <div className="mt-3 space-y-4">
-                    <dl className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
-                      {concepts.length === 0 && (
-                        <p className="text-muted-foreground">Sin conceptos en este período.</p>
-                      )}
-                      {concepts.map((c) => (
-                        <div key={c.label} className="flex items-baseline justify-between gap-3 border-b border-dashed py-0.5">
-                          <dt className="text-muted-foreground">{c.label}</dt>
-                          <dd className={cn("font-medium tabular-nums", c.kind === "sub" && "text-red-700")}>
-                            {c.kind === "sub" ? "− " : ""}
-                            {c.amount}
+                </CardHeader>
+                <CardContent>
+                  <details className="group">
+                    <summary className="inline-flex cursor-pointer items-center gap-1 rounded-md py-0.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground">
+                      Ver desglose y pagos
+                      <ChevronDown
+                        className="size-3.5 transition-transform group-open:rotate-180"
+                        aria-hidden="true"
+                      />
+                    </summary>
+                    <div className="mt-3 space-y-4 border-t border-border/70 pt-3">
+                      <dl className="grid gap-x-6 gap-y-1.5 text-sm sm:grid-cols-2">
+                        {concepts.length === 0 && (
+                          <p className="text-muted-foreground">
+                            Sin conceptos en este período.
+                          </p>
+                        )}
+                        {concepts.map((c) => (
+                          <div
+                            key={c.label}
+                            className="flex items-baseline justify-between gap-3 border-b border-dashed border-border/80 py-1"
+                          >
+                            <dt className="text-muted-foreground">{c.label}</dt>
+                            <dd
+                              className={cn(
+                                "font-mono font-medium",
+                                c.kind === "sub" && "text-red-700",
+                              )}
+                            >
+                              {c.kind === "sub" ? "− " : ""}
+                              {c.amount}
+                            </dd>
+                          </div>
+                        ))}
+                        <div className="flex items-baseline justify-between gap-3 border-t border-border pt-2 sm:col-span-2">
+                          <dt className="font-semibold">Total neto</dt>
+                          <dd className="font-mono text-base font-bold">
+                            {formatARS(item.netTotal)}
                           </dd>
                         </div>
-                      ))}
-                      <div className="flex items-baseline justify-between gap-3 border-t py-1 sm:col-span-2">
-                        <dt className="font-semibold">Total neto</dt>
-                        <dd className="text-base font-bold tabular-nums">{formatARS(item.netTotal)}</dd>
-                      </div>
-                    </dl>
+                      </dl>
 
-                    <p className="text-xs text-muted-foreground">
-                      Registros del período: {item.workedDays} días trabajados
-                      {item.payTypeSnapshot === "hourly" &&
-                        ` · ${item.hoursWorked.toString()} hs comunes · ${item.holidayHours.toString()} hs en feriado`}
-                      {item.payTypeSnapshot === "monthly" &&
-                        (Number(item.holidayDays.toString()) > 0
-                          ? ` · ${item.holidayDays.toString()} feriado(s) trabajado(s)`
-                          : "")}
-                      {item.unjustifiedAbsences > 0 && ` · ${item.unjustifiedAbsences} falta(s) injustificada(s)`}
-                      {item.lateArrivals > 0 && ` · ${item.lateArrivals} llegada(s) tarde`}
-                      {item.vacationDays > 0 && ` · ${item.vacationDays} día(s) de vacaciones`}
-                    </p>
+                      <p className="text-xs text-muted-foreground">
+                        Registros del período: {item.workedDays} días trabajados
+                        {item.payTypeSnapshot === "hourly" &&
+                          ` · ${item.hoursWorked.toString()} hs comunes · ${item.holidayHours.toString()} hs en feriado`}
+                        {item.payTypeSnapshot === "monthly" &&
+                          (Number(item.holidayDays.toString()) > 0
+                            ? ` · ${item.holidayDays.toString()} feriado(s) trabajado(s)`
+                            : "")}
+                        {item.unjustifiedAbsences > 0 &&
+                          ` · ${item.unjustifiedAbsences} falta(s) injustificada(s)`}
+                        {item.lateArrivals > 0 &&
+                          ` · ${item.lateArrivals} llegada(s) tarde`}
+                        {item.vacationDays > 0 &&
+                          ` · ${item.vacationDays} día(s) de vacaciones`}
+                      </p>
 
-                    {!closed ? (
-                      <ItemAdjustmentForm
-                        payrollId={payroll.id}
-                        itemId={item.id}
-                        manualAmount={formatAmountInput(item.manualAdjustmentAmount)}
-                        manualNotes={item.manualAdjustmentNotes ?? ""}
-                        sacOverride={
-                          item.sacBestRemunerationOverride
-                            ? formatAmountInput(item.sacBestRemunerationOverride)
-                            : ""
-                        }
-                        sacDue={sacDue}
-                        sacWarning={sacWarning}
-                      />
-                    ) : (
-                      <div className="space-y-3 rounded-md border bg-muted/30 p-3">
-                        <p className="flex items-center gap-1.5 text-sm font-medium">
-                          <Wallet className="size-4" /> Pago
-                          <span className="font-normal text-muted-foreground">
-                            (preferencia: {PAYMENT_METHOD_LABELS[item.employee.preferredPaymentMethod]})
+                      {item.branchShares.length > 1 && (
+                        <div className="rounded-lg border border-sky-200 bg-sky-50/60 px-3 py-2 text-xs text-sky-950">
+                          <span className="font-semibold">
+                            Imputación proporcional por sucursal:{" "}
                           </span>
-                        </p>
-                        <div className="grid gap-1 text-sm sm:grid-cols-3">
-                          <p>
-                            Efectivo: <strong>{formatARS(item.paidCash)}</strong>
-                          </p>
-                          <p>
-                            Transferencia: <strong>{formatARS(item.paidTransfer)}</strong>
-                          </p>
-                          <p className={Number(remaining) > 0 ? "font-medium text-red-700" : "font-medium text-emerald-700"}>
-                            {Number(remaining) > 0
-                              ? `Resta ${formatARS(remaining)}`
-                              : "Pagado completo"}
-                          </p>
+                          {item.branchShares.map((bs, idx) => (
+                            <span key={bs.id} className="font-mono">
+                              {idx > 0 ? " · " : ""}
+                              {bs.branchName} ({formatAmountInput(bs.hoursWorked)} hs ·{" "}
+                              {Math.round(Number(bs.shareRatio) * 100)}% ={" "}
+                              {formatARS(bs.netAmount)})
+                            </span>
+                          ))}
                         </div>
-                        {Number(remaining) > 0 ? (
-                          <div className="flex flex-wrap items-start gap-2">
-                            <PaymentForm payrollId={payroll.id} itemId={item.id} />
-                            {item.employee.preferredPaymentMethod !== "mixed" && (
-                              <ConfirmForm
-                                action={markFullyPaidAction.bind(null, item.id)}
-                                message={`¿Marcar el sueldo de ${item.employee.fullName} como pagado por ${formatARS(remaining)} (${PAYMENT_METHOD_LABELS[item.employee.preferredPaymentMethod].toLowerCase()})?`}
-                              >
-                                <input type="hidden" name="payrollId" value={payroll.id} />
-                                <Button type="submit" variant="outline" size="sm">
-                                  <CheckCircle2 className="size-4" /> Pagar resto por{" "}
-                                  {PAYMENT_METHOD_LABELS[item.employee.preferredPaymentMethod].toLowerCase()}
-                                </Button>
-                              </ConfirmForm>
-                            )}
-                          </div>
-                        ) : (
-                          <p className="flex items-center gap-1.5 text-sm text-emerald-700">
-                            <CheckCircle2 className="size-4" /> Sueldo pagado.
+                      )}
+
+                      {!closed ? (
+                        <ItemAdjustmentForm
+                          payrollId={payroll.id}
+                          itemId={item.id}
+                          manualAmount={formatAmountInput(item.manualAdjustmentAmount)}
+                          manualNotes={item.manualAdjustmentNotes ?? ""}
+                          sacOverride={
+                            item.sacBestRemunerationOverride
+                              ? formatAmountInput(item.sacBestRemunerationOverride)
+                              : ""
+                          }
+                          sacDue={sacDue}
+                          sacWarning={sacWarning}
+                        />
+                      ) : (
+                        <div className="space-y-3 rounded-xl border border-border/90 bg-slate-50/70 p-3.5">
+                          <p className="flex items-center gap-1.5 text-sm font-medium">
+                            <Wallet className="size-4 text-primary" aria-hidden="true" />{" "}
+                            Tesorería y pagos
+                            <span className="font-normal text-muted-foreground">
+                              (preferencia:{" "}
+                              {
+                                PAYMENT_METHOD_LABELS[
+                                  item.employee.preferredPaymentMethod
+                                ]
+                              }
+                              )
+                            </span>
                           </p>
-                        )}
-
-                        {Number(paidSum) > 0 && (
-                          <details className="pt-1">
-                            <summary className="cursor-pointer text-xs font-medium text-amber-800 hover:underline">
-                              Anular o corregir un pago registrado
-                            </summary>
-                            <div className="mt-2 space-y-2">
-                              <ReversePaymentForm payrollId={payroll.id} itemId={item.id} />
-                              <ConfirmForm
-                                action={resetItemPaymentsAction.bind(null, item.id)}
-                                message={`¿Anular el total pagado (${formatARS(paidSum)}) de ${item.employee.fullName} y volver este ítem a estado Pendiente? Quedará registrado en el historial.`}
-                              >
-                                <input type="hidden" name="payrollId" value={payroll.id} />
-                                <Button type="submit" variant="ghost" size="sm" className="text-destructive hover:text-destructive">
-                                  <RotateCcw className="size-3.5" aria-hidden="true" /> Anular todo y volver a pendiente
-                                </Button>
-                              </ConfirmForm>
-                            </div>
-                          </details>
-                        )}
-
-                        {item.payments.length > 0 && (
-                          <div className="border-t pt-2">
-                            <p className="mb-1 text-xs font-medium text-muted-foreground">
-                              Historial de pagos y anulaciones
+                          <div className="grid gap-1 text-sm sm:grid-cols-3">
+                            <p>
+                              Efectivo:{" "}
+                              <strong className="font-mono">
+                                {formatARS(item.paidCash)}
+                              </strong>
                             </p>
-                            <ul className="space-y-1 text-xs">
-                              {item.payments.map((p) => {
-                                const cashN = Number(p.cashAmount.toString());
-                                const trN = Number(p.transferAmount.toString());
-                                const isReversal = cashN < 0 || trN < 0;
-                                return (
-                                  <li
-                                    key={p.id}
-                                    className="flex flex-wrap items-center justify-between gap-2 rounded bg-background/80 px-2 py-1"
-                                  >
-                                    <span>
-                                      <span className="text-muted-foreground">
-                                        {formatDate(p.createdAt)}
-                                      </span>
-                                      {" · "}
-                                      <span className={isReversal ? "font-medium text-red-700" : "font-medium text-emerald-700"}>
-                                        {isReversal ? "Anulación" : "Pago"}
-                                      </span>
-                                      {p.notes && ` — ${p.notes}`}
-                                    </span>
-                                    <span className="font-medium tabular-nums">
-                                      {cashN !== 0 && `Efec. ${formatARS(p.cashAmount)}`}
-                                      {cashN !== 0 && trN !== 0 && " · "}
-                                      {trN !== 0 && `Transf. ${formatARS(p.transferAmount)}`}
-                                    </span>
-                                  </li>
-                                );
-                              })}
-                            </ul>
+                            <p>
+                              Transferencia:{" "}
+                              <strong className="font-mono">
+                                {formatARS(item.paidTransfer)}
+                              </strong>
+                            </p>
+                            <p
+                              className={cn(
+                                "font-mono font-medium",
+                                Number(remaining) > 0
+                                  ? "text-red-700"
+                                  : "text-emerald-700",
+                              )}
+                            >
+                              {Number(remaining) > 0
+                                ? `Resta ${formatARS(remaining)}`
+                                : "Pagado completo"}
+                            </p>
                           </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                </details>
-              </CardContent>
-            </Card>
-          );
-        })
+                          {Number(remaining) > 0 ? (
+                            <div className="flex flex-wrap items-start gap-2">
+                              <PaymentForm payrollId={payroll.id} itemId={item.id} />
+                              {item.employee.preferredPaymentMethod !== "mixed" && (
+                                <ConfirmForm
+                                  action={markFullyPaidAction.bind(null, item.id)}
+                                  variant="primary"
+                                  confirmLabel="Confirmar pago"
+                                  message={`¿Marcar el sueldo de ${item.employee.fullName} como pagado por ${formatARS(remaining)} (${PAYMENT_METHOD_LABELS[item.employee.preferredPaymentMethod].toLowerCase()})?`}
+                                >
+                                  <input
+                                    type="hidden"
+                                    name="payrollId"
+                                    value={payroll.id}
+                                  />
+                                  <Button type="submit" variant="outline" size="sm">
+                                    <CheckCircle2
+                                      className="size-4"
+                                      aria-hidden="true"
+                                    />{" "}
+                                    Pagar resto por{" "}
+                                    {PAYMENT_METHOD_LABELS[
+                                      item.employee.preferredPaymentMethod
+                                    ].toLowerCase()}
+                                  </Button>
+                                </ConfirmForm>
+                              )}
+                            </div>
+                          ) : (
+                            <p className="flex items-center gap-1.5 text-sm font-medium text-emerald-700">
+                              <CheckCircle2 className="size-4" aria-hidden="true" />{" "}
+                              Sueldo cancelado en su totalidad.
+                            </p>
+                          )}
+
+                          {Number(paidSum) > 0 && (
+                            <details className="pt-1">
+                              <summary className="cursor-pointer text-xs font-medium text-amber-800 hover:underline">
+                                Anular o corregir un pago registrado
+                              </summary>
+                              <div className="mt-2 space-y-2">
+                                <ReversePaymentForm
+                                  payrollId={payroll.id}
+                                  itemId={item.id}
+                                />
+                                <ConfirmForm
+                                  action={resetItemPaymentsAction.bind(null, item.id)}
+                                  confirmLabel="Anular pagos"
+                                  message={`¿Anular el total pagado (${formatARS(paidSum)}) de ${item.employee.fullName} y volver este ítem a estado Pendiente? Quedará registrado en el historial.`}
+                                >
+                                  <input
+                                    type="hidden"
+                                    name="payrollId"
+                                    value={payroll.id}
+                                  />
+                                  <Button
+                                    type="submit"
+                                    variant="ghost"
+                                    size="sm"
+                                    className="text-destructive hover:text-destructive"
+                                  >
+                                    <RotateCcw
+                                      className="size-3.5"
+                                      aria-hidden="true"
+                                    />{" "}
+                                    Anular todo y volver a pendiente
+                                  </Button>
+                                </ConfirmForm>
+                              </div>
+                            </details>
+                          )}
+
+                          {item.payments.length > 0 && (
+                            <div className="border-t border-border/80 pt-2.5">
+                              <p className="mb-1.5 text-xs font-medium text-muted-foreground">
+                                Historial de pagos y anulaciones
+                              </p>
+                              <ul className="space-y-1 text-xs">
+                                {item.payments.map((p) => {
+                                  const cashN = Number(p.cashAmount.toString());
+                                  const trN = Number(p.transferAmount.toString());
+                                  const isReversal = cashN < 0 || trN < 0;
+                                  return (
+                                    <li
+                                      key={p.id}
+                                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/60 bg-card px-2.5 py-1.5"
+                                    >
+                                      <span>
+                                        <span className="font-mono text-muted-foreground">
+                                          {formatDate(p.createdAt)}
+                                        </span>
+                                        {" · "}
+                                        <span
+                                          className={
+                                            isReversal
+                                              ? "font-medium text-red-700"
+                                              : "font-medium text-emerald-700"
+                                          }
+                                        >
+                                          {isReversal ? "Anulación" : "Pago"}
+                                        </span>
+                                        {p.notes && ` — ${p.notes}`}
+                                      </span>
+                                      <span className="font-mono font-medium">
+                                        {cashN !== 0 &&
+                                          `Efec. ${formatARS(p.cashAmount)}`}
+                                        {cashN !== 0 && trN !== 0 && " · "}
+                                        {trN !== 0 &&
+                                          `Transf. ${formatARS(p.transferAmount)}`}
+                                      </span>
+                                    </li>
+                                  );
+                                })}
+                              </ul>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </details>
+                </CardContent>
+              </Card>
+            );
+          })}
+        </div>
       )}
     </div>
   );

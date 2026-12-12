@@ -3,6 +3,8 @@ import {
   Calculator,
   FileSpreadsheet,
   FileText,
+  Lock,
+  PenLine,
   TrendingUp,
 } from "lucide-react";
 import Link from "next/link";
@@ -10,7 +12,6 @@ import Link from "next/link";
 import { PageMessages } from "@/components/page-messages";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { CopyButton } from "@/components/ui/copy-button";
 import {
   Card,
   CardContent,
@@ -18,6 +19,9 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { CopyButton } from "@/components/ui/copy-button";
+import { EmployeeAvatar } from "@/components/ui/employee-avatar";
+import { KpiCard } from "@/components/ui/kpi-card";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import {
@@ -56,7 +60,6 @@ export default async function ReportsPage({
     Boolean(monthParam && /^\d{1,2}$/.test(monthParam)) &&
     Boolean(yearParam && /^\d{4}$/.test(yearParam));
 
-  // Paraleliza la carga del período seleccionado y la serie histórica comparativa.
   let month: number;
   let year: number;
   let payroll: Awaited<ReturnType<typeof getPayrollItemsByPeriod>>;
@@ -103,21 +106,21 @@ export default async function ReportsPage({
     <div className="mx-auto max-w-6xl space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">Reportes</h1>
+          <h1 className="text-2xl font-bold tracking-tight">Reportes y tesorería</h1>
           <p className="text-sm text-muted-foreground">
-            Costo laboral por sucursal y caja del período: efectivo vs. transferencia.
+            Costo laboral por sucursal, distribución de caja y evolución histórica.
           </p>
         </div>
         {payroll && (
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button variant="outline" asChild>
               <a href={`/api/reports/export?${periodQuery}&format=csv`}>
-                <FileText className="size-4" /> CSV
+                <FileText className="size-4" aria-hidden="true" /> CSV
               </a>
             </Button>
             <Button asChild>
               <a href={`/api/reports/export?${periodQuery}&format=xlsx`}>
-                <FileSpreadsheet className="size-4" /> Excel
+                <FileSpreadsheet className="size-4" aria-hidden="true" /> Exportar Excel
               </a>
             </Button>
           </div>
@@ -127,11 +130,18 @@ export default async function ReportsPage({
       <PageMessages saved={saved} error={error} />
 
       <Card>
-        <CardContent className="flex flex-wrap items-end gap-3 pt-6">
+        <CardContent className="flex flex-wrap items-end justify-between gap-3 pt-5">
           <form method="get" className="flex flex-wrap items-end gap-3">
             <div className="space-y-1">
-              <Label htmlFor="month">Mes</Label>
-              <Select id="month" name="month" defaultValue={String(month)} className="w-36">
+              <Label htmlFor="month" className="text-xs text-muted-foreground">
+                Mes
+              </Label>
+              <Select
+                id="month"
+                name="month"
+                defaultValue={String(month)}
+                className="w-36"
+              >
                 {MONTH_LABELS.map((label, i) => (
                   <option key={label} value={i + 1}>
                     {label}
@@ -140,8 +150,15 @@ export default async function ReportsPage({
               </Select>
             </div>
             <div className="space-y-1">
-              <Label htmlFor="year">Año</Label>
-              <Select id="year" name="year" defaultValue={String(year)} className="w-24">
+              <Label htmlFor="year" className="text-xs text-muted-foreground">
+                Año
+              </Label>
+              <Select
+                id="year"
+                name="year"
+                defaultValue={String(year)}
+                className="w-24"
+              >
                 {years.map((y) => (
                   <option key={y} value={y}>
                     {y}
@@ -150,81 +167,85 @@ export default async function ReportsPage({
               </Select>
             </div>
             <Button type="submit" variant="secondary">
-              <Calculator className="size-4" /> Ver reporte
+              <Calculator className="size-4" aria-hidden="true" /> Consultar
             </Button>
           </form>
-          <span className="text-sm font-medium">
-            Período: {periodLabel(month, year)}
-            {payroll && (payroll.status === "closed" ? " · cerrada" : " · borrador")}
-          </span>
+          <div className="flex items-center gap-2 text-sm font-medium">
+            <span>{periodLabel(month, year)}</span>
+            {payroll &&
+              (payroll.status === "closed" ? (
+                <Badge variant="success">
+                  <Lock className="size-3" aria-hidden="true" /> Cerrada
+                </Badge>
+              ) : (
+                <Badge variant="warning">
+                  <PenLine className="size-3" aria-hidden="true" /> Borrador
+                </Badge>
+              ))}
+          </div>
         </CardContent>
       </Card>
 
       {!payroll ? (
         <Card>
           <CardContent className="space-y-3 pt-6 text-sm">
-            <p>No hay liquidación para este período.</p>
+            <p>No hay liquidación generada para {periodLabel(month, year)}.</p>
             <Button asChild>
-              <Link href="/payroll">Generar la pre-liquidación</Link>
+              <Link href="/payroll">Generar pre-liquidación</Link>
             </Button>
           </CardContent>
         </Card>
       ) : (
         <>
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <Card>
-              <CardContent className="pt-5">
-                <p className="text-xs text-muted-foreground">Neto del período</p>
-                <p className="text-lg font-bold tabular-nums">{formatARS(cash!.netTotal)}</p>
-                <p className="text-xs text-muted-foreground tabular-nums">{payroll.items.length} empleados</p>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent className="pt-5">
-                <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                  <Banknote className="size-3.5" aria-hidden="true" /> Pagado en efectivo
-                </p>
-                <p className="text-lg font-bold tabular-nums">{formatARS(cash!.paidCash)}</p>
-                <p className="text-xs text-muted-foreground tabular-nums">
-                  falta {formatARS(cash!.pendingCashExpected)}
-                </p>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent className="pt-5">
-                <p className="text-xs text-muted-foreground">Pagado por transferencia</p>
-                <p className="text-lg font-bold tabular-nums">{formatARS(cash!.paidTransfer)}</p>
-                <p className="text-xs text-muted-foreground tabular-nums">
-                  falta {formatARS(cash!.pendingTransferExpected)}
-                </p>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent className="pt-5">
-                <p className="text-xs text-muted-foreground">Pendiente total</p>
-                <p
-                  className={cn(
-                    "text-lg font-bold tabular-nums",
-                    Number(cash!.pendingTotal) > 0 ? "text-red-700" : "text-emerald-700",
-                  )}
-                >
-                  {formatARS(cash!.pendingTotal)}
-                </p>
-                <p className="text-xs text-muted-foreground tabular-nums">
-                  de los cuales mixtos {formatARS(cash!.pendingMixed)}
-                </p>
-              </CardContent>
-            </Card>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <KpiCard
+              label="Neto del período"
+              accent="jade"
+              value={formatARS(cash!.netTotal)}
+              hint={`${payroll.items.length} empleados liquidados`}
+            />
+            <KpiCard
+              label="Pagado en efectivo"
+              accent="emerald"
+              icon={<Banknote />}
+              value={formatARS(cash!.paidCash)}
+              hint={
+                <span className="font-mono">
+                  resta {formatARS(cash!.pendingCashExpected)}
+                </span>
+              }
+            />
+            <KpiCard
+              label="Pagado por transferencia"
+              accent="emerald"
+              value={formatARS(cash!.paidTransfer)}
+              hint={
+                <span className="font-mono">
+                  resta {formatARS(cash!.pendingTransferExpected)}
+                </span>
+              }
+            />
+            <KpiCard
+              label="Pendiente total"
+              accent={Number(cash!.pendingTotal) > 0 ? "crimson" : "emerald"}
+              valueTone={Number(cash!.pendingTotal) > 0 ? "crimson" : "emerald"}
+              value={formatARS(cash!.pendingTotal)}
+              hint={
+                <span className="font-mono">
+                  mixtos {formatARS(cash!.pendingMixed)}
+                </span>
+              }
+            />
           </div>
 
-          <Card>
-            <CardHeader>
+          <Card className="overflow-hidden">
+            <CardHeader className="border-b border-border/70 pb-4">
               <CardTitle className="text-base">Costo laboral por sucursal</CardTitle>
               <CardDescription>
                 Según la sucursal de cada ítem al liquidar (incluye ajustes manuales en el neto).
               </CardDescription>
             </CardHeader>
-            <CardContent>
+            <CardContent className="p-0">
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -242,13 +263,32 @@ export default async function ReportsPage({
                   {branchCosts.map((b) => (
                     <TableRow key={b.branchName}>
                       <TableCell className="font-medium">{b.branchName}</TableCell>
-                      <TableCell className="tabular-nums">{b.employeeCount}</TableCell>
-                      <TableCell className="text-right tabular-nums">{formatARS(b.haberes)}</TableCell>
-                      <TableCell className="text-right text-red-700 tabular-nums">− {formatARS(b.descuentos)}</TableCell>
-                      <TableCell className="text-right tabular-nums">{formatARS(b.manualAdjustment)}</TableCell>
-                      <TableCell className="text-right font-bold tabular-nums">{formatARS(b.netTotal)}</TableCell>
-                      <TableCell className="text-right tabular-nums">{formatARS(b.paid)}</TableCell>
-                      <TableCell className="text-right tabular-nums">{formatARS(b.pending)}</TableCell>
+                      <TableCell className="font-mono">{b.employeeCount}</TableCell>
+                      <TableCell className="text-right font-mono">
+                        {formatARS(b.haberes)}
+                      </TableCell>
+                      <TableCell className="text-right font-mono text-red-700">
+                        − {formatARS(b.descuentos)}
+                      </TableCell>
+                      <TableCell className="text-right font-mono text-muted-foreground">
+                        {formatARS(b.manualAdjustment)}
+                      </TableCell>
+                      <TableCell className="text-right font-mono font-semibold">
+                        {formatARS(b.netTotal)}
+                      </TableCell>
+                      <TableCell className="text-right font-mono text-emerald-700">
+                        {formatARS(b.paid)}
+                      </TableCell>
+                      <TableCell
+                        className={cn(
+                          "text-right font-mono",
+                          Number(b.pending) > 0
+                            ? "font-medium text-red-700"
+                            : "text-muted-foreground",
+                        )}
+                      >
+                        {formatARS(b.pending)}
+                      </TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
@@ -256,16 +296,18 @@ export default async function ReportsPage({
             </CardContent>
           </Card>
 
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">Pendientes de cobro ({pending.length})</CardTitle>
+          <Card className="overflow-hidden">
+            <CardHeader className="border-b border-border/70 pb-4">
+              <CardTitle className="text-base">
+                Pendientes de cobro ({pending.length})
+              </CardTitle>
               <CardDescription>
                 Alias/CBU a mano para copiar con un clic antes de transferir.
               </CardDescription>
             </CardHeader>
-            <CardContent>
+            <CardContent className="p-0">
               {pending.length === 0 ? (
-                <p className="text-sm text-emerald-700">
+                <p className="p-6 text-sm font-medium text-emerald-700">
                   Nada pendiente: todo el período está pagado.
                 </p>
               ) : (
@@ -284,16 +326,26 @@ export default async function ReportsPage({
                     {pending.map((p) => (
                       <TableRow key={p.itemId}>
                         <TableCell>
-                          <Link href={`/payroll/${payroll.id}`} className="font-medium hover:underline">
-                            {p.fullName}
-                          </Link>
-                          <p className="text-xs text-muted-foreground tabular-nums">DNI {p.dni}</p>
+                          <div className="flex items-center gap-2.5">
+                            <EmployeeAvatar name={p.fullName} size="sm" />
+                            <div>
+                              <Link
+                                href={`/payroll/${payroll.id}`}
+                                className="font-medium hover:text-primary hover:underline"
+                              >
+                                {p.fullName}
+                              </Link>
+                              <p className="font-mono text-xs text-muted-foreground">
+                                DNI {p.dni}
+                              </p>
+                            </div>
+                          </div>
                         </TableCell>
                         <TableCell>{p.branchName}</TableCell>
                         <TableCell>
                           {p.paymentAlias ? (
                             <span className="inline-flex items-center gap-1">
-                              <code className="select-all rounded bg-muted px-1.5 py-0.5 text-xs">
+                              <code className="select-all rounded-md border border-border bg-secondary px-2 py-0.5 font-mono text-xs">
                                 {p.paymentAlias}
                               </code>
                               <CopyButton
@@ -305,9 +357,15 @@ export default async function ReportsPage({
                             <Badge variant="warning">Sin alias cargado</Badge>
                           )}
                         </TableCell>
-                        <TableCell>{PAYMENT_METHOD_LABELS[p.preferredPaymentMethod]}</TableCell>
-                        <TableCell className="text-right tabular-nums">{formatARS(p.netTotal)}</TableCell>
-                        <TableCell className="text-right font-bold tabular-nums">{formatARS(p.remaining)}</TableCell>
+                        <TableCell>
+                          {PAYMENT_METHOD_LABELS[p.preferredPaymentMethod]}
+                        </TableCell>
+                        <TableCell className="text-right font-mono text-muted-foreground">
+                          {formatARS(p.netTotal)}
+                        </TableCell>
+                        <TableCell className="text-right font-mono font-semibold text-red-700">
+                          {formatARS(p.remaining)}
+                        </TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
@@ -319,17 +377,18 @@ export default async function ReportsPage({
       )}
 
       {comparison.months.length > 0 && (
-        <Card>
-          <CardHeader>
+        <Card className="overflow-hidden">
+          <CardHeader className="border-b border-border/70 pb-4">
             <CardTitle className="flex items-center gap-2 text-base">
-              <TrendingUp className="size-4" aria-hidden="true" /> Evolución histórica comparativa (últimos {comparison.months.length} períodos)
+              <TrendingUp className="size-4 text-primary" aria-hidden="true" /> Evolución
+              histórica comparativa (últimos {comparison.months.length} períodos)
             </CardTitle>
             <CardDescription>
-              Comparación mes a mes del costo salarial neto, variación porcentual, ausentismo y
-              desglose por sucursal.
+              Comparación mes a mes del costo salarial neto, variación porcentual,
+              ausentismo y desglose por sucursal.
             </CardDescription>
           </CardHeader>
-          <CardContent className="space-y-6">
+          <CardContent className="space-y-6 pt-5">
             <div className="space-y-2">
               {comparison.months.map((m) => {
                 const netNum = Number(m.netTotal);
@@ -339,26 +398,31 @@ export default async function ReportsPage({
                     : 0;
                 const isSelected = m.periodMonth === month && m.periodYear === year;
                 return (
-                  <div key={m.payrollId} className="grid items-center gap-2 text-xs sm:grid-cols-[140px_1fr_140px]">
+                  <div
+                    key={m.payrollId}
+                    className="grid items-center gap-2.5 text-xs sm:grid-cols-[148px_1fr_160px]"
+                  >
                     <Link
                       href={`/reports?month=${m.periodMonth}&year=${m.periodYear}`}
                       className={cn(
-                        "truncate hover:underline",
-                        isSelected ? "font-bold text-foreground" : "text-muted-foreground",
+                        "truncate hover:text-primary hover:underline",
+                        isSelected
+                          ? "font-semibold text-foreground"
+                          : "text-muted-foreground",
                       )}
                     >
                       {periodLabel(m.periodMonth, m.periodYear)}
                     </Link>
-                    <div className="h-4 w-full overflow-hidden rounded bg-muted">
+                    <div className="h-3.5 w-full overflow-hidden rounded-full bg-secondary">
                       <div
                         className={cn(
-                          "h-full rounded transition-all",
-                          isSelected ? "bg-primary" : "bg-primary/50",
+                          "h-full rounded-full motion-safe:transition-[width]",
+                          isSelected ? "bg-primary" : "bg-primary/45",
                         )}
                         style={{ width: `${pct}%` }}
                       />
                     </div>
-                    <div className="flex items-center justify-end gap-1.5 tabular-nums">
+                    <div className="flex items-center justify-end gap-1.5 font-mono">
                       <span className="font-medium">{formatARS(m.netTotal)}</span>
                       {m.deltaNetPercent != null && (
                         <span
@@ -371,7 +435,9 @@ export default async function ReportsPage({
                                 : "text-muted-foreground",
                           )}
                         >
-                          {m.deltaNetPercent > 0 ? `+${m.deltaNetPercent}%` : `${m.deltaNetPercent}%`}
+                          {m.deltaNetPercent > 0
+                            ? `+${m.deltaNetPercent}%`
+                            : `${m.deltaNetPercent}%`}
                         </span>
                       )}
                     </div>
@@ -380,66 +446,70 @@ export default async function ReportsPage({
               })}
             </div>
 
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Período</TableHead>
-                  <TableHead>Empl.</TableHead>
-                  <TableHead className="text-right">Haberes</TableHead>
-                  <TableHead className="text-right">Descuentos</TableHead>
-                  <TableHead className="text-right">Neto</TableHead>
-                  <TableHead className="text-right">Var. %</TableHead>
-                  <TableHead className="text-right">Faltas / Tardes</TableHead>
-                  {comparison.branchNames.map((bName) => (
-                    <TableHead key={bName} className="text-right">
-                      {bName}
-                    </TableHead>
-                  ))}
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {comparison.months.map((m) => (
-                  <TableRow key={m.payrollId}>
-                    <TableCell className="whitespace-nowrap font-medium">
-                      <Link
-                        href={`/reports?month=${m.periodMonth}&year=${m.periodYear}`}
-                        className="hover:underline"
-                      >
-                        {periodLabel(m.periodMonth, m.periodYear)}
-                      </Link>
-                      {m.status === "draft" && (
-                        <Badge variant="warning" className="ml-1.5">
-                          Borrador
-                        </Badge>
-                      )}
-                    </TableCell>
-                    <TableCell className="tabular-nums">{m.employeeCount}</TableCell>
-                    <TableCell className="text-right tabular-nums">{formatARS(m.haberes)}</TableCell>
-                    <TableCell className="text-right text-red-700 tabular-nums">
-                      − {formatARS(m.descuentos)}
-                    </TableCell>
-                    <TableCell className="text-right font-bold tabular-nums">
-                      {formatARS(m.netTotal)}
-                    </TableCell>
-                    <TableCell className="text-right tabular-nums">
-                      {m.deltaNetPercent == null
-                        ? "—"
-                        : m.deltaNetPercent > 0
-                          ? `+${m.deltaNetPercent}%`
-                          : `${m.deltaNetPercent}%`}
-                    </TableCell>
-                    <TableCell className="text-right tabular-nums">
-                      {m.unjustifiedAbsences} / {m.lateArrivals}
-                    </TableCell>
+            <div className="-mx-6 border-t border-border/70">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Período</TableHead>
+                    <TableHead>Empl.</TableHead>
+                    <TableHead className="text-right">Haberes</TableHead>
+                    <TableHead className="text-right">Descuentos</TableHead>
+                    <TableHead className="text-right">Neto</TableHead>
+                    <TableHead className="text-right">Var. %</TableHead>
+                    <TableHead className="text-right">Faltas / Tardes</TableHead>
                     {comparison.branchNames.map((bName) => (
-                      <TableCell key={bName} className="text-right tabular-nums">
-                        {m.byBranch[bName] ? formatARS(m.byBranch[bName]) : "—"}
-                      </TableCell>
+                      <TableHead key={bName} className="text-right">
+                        {bName}
+                      </TableHead>
                     ))}
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+                </TableHeader>
+                <TableBody>
+                  {comparison.months.map((m) => (
+                    <TableRow key={m.payrollId}>
+                      <TableCell className="whitespace-nowrap font-medium">
+                        <Link
+                          href={`/reports?month=${m.periodMonth}&year=${m.periodYear}`}
+                          className="hover:text-primary hover:underline"
+                        >
+                          {periodLabel(m.periodMonth, m.periodYear)}
+                        </Link>
+                        {m.status === "draft" && (
+                          <Badge variant="warning" className="ml-1.5">
+                            Borrador
+                          </Badge>
+                        )}
+                      </TableCell>
+                      <TableCell className="font-mono">{m.employeeCount}</TableCell>
+                      <TableCell className="text-right font-mono">
+                        {formatARS(m.haberes)}
+                      </TableCell>
+                      <TableCell className="text-right font-mono text-red-700">
+                        − {formatARS(m.descuentos)}
+                      </TableCell>
+                      <TableCell className="text-right font-mono font-semibold">
+                        {formatARS(m.netTotal)}
+                      </TableCell>
+                      <TableCell className="text-right font-mono">
+                        {m.deltaNetPercent == null
+                          ? "—"
+                          : m.deltaNetPercent > 0
+                            ? `+${m.deltaNetPercent}%`
+                            : `${m.deltaNetPercent}%`}
+                      </TableCell>
+                      <TableCell className="text-right font-mono">
+                        {m.unjustifiedAbsences} / {m.lateArrivals}
+                      </TableCell>
+                      {comparison.branchNames.map((bName) => (
+                        <TableCell key={bName} className="text-right font-mono">
+                          {m.byBranch[bName] ? formatARS(m.byBranch[bName]) : "—"}
+                        </TableCell>
+                      ))}
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
           </CardContent>
         </Card>
       )}

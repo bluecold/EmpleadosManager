@@ -17,6 +17,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { EmployeeAvatar } from "@/components/ui/employee-avatar";
 import {
   Table,
   TableBody,
@@ -48,7 +49,8 @@ export default async function UsersPage({
     <div className="mx-auto max-w-5xl space-y-6">
       <div>
         <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight">
-          <ShieldCheck className="size-6" aria-hidden="true" /> Usuarios y roles
+          <ShieldCheck className="size-6 text-primary" aria-hidden="true" /> Usuarios y
+          roles
         </h1>
         <p className="text-sm text-muted-foreground">
           Administrá accesos de Encargados de sucursal (solo cargan asistencia y vacaciones
@@ -64,9 +66,9 @@ export default async function UsersPage({
             {editing ? "Editar usuario" : "Nuevo usuario / encargado"}
           </CardTitle>
           <CardDescription>
-            Paso 1: cargá el perfil acá con su rol y sucursal. Paso 2: creá la cuenta con el
-            mismo correo en <strong>Supabase → Authentication → Users</strong> (se vincula
-            automáticamente en el primer inicio de sesión).
+            Paso 1: cargá el perfil acá con su rol y sucursal. Paso 2: creá la cuenta con
+            el mismo correo en <strong>Supabase → Authentication → Users</strong> (se
+            vincula automáticamente en el primer inicio de sesión).
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -87,15 +89,17 @@ export default async function UsersPage({
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Perfiles registrados ({users.length})</CardTitle>
+      <Card className="overflow-hidden">
+        <CardHeader className="border-b border-border/70 pb-4">
+          <CardTitle className="text-base">
+            Perfiles registrados ({users.length})
+          </CardTitle>
         </CardHeader>
-        <CardContent>
+        <CardContent className="p-0">
           {users.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              Todavía no hay perfiles en <code>app_users</code>. Cualquier cuenta creada en
-              Supabase Auth sin perfil aquí entra como Administrador por defecto.
+            <p className="p-6 text-sm text-muted-foreground">
+              Todavía no hay perfiles en <code>app_users</code>. Cualquier cuenta creada
+              en Supabase Auth sin perfil aquí entra como Administrador por defecto.
             </p>
           ) : (
             <Table>
@@ -112,8 +116,18 @@ export default async function UsersPage({
                 {users.map((u) => (
                   <TableRow key={u.id}>
                     <TableCell>
-                      <p className="font-medium">{u.fullName || u.email}</p>
-                      <p className="text-xs text-muted-foreground">{u.email}</p>
+                      <div className="flex items-center gap-2.5">
+                        <EmployeeAvatar
+                          name={u.fullName || u.email}
+                          size="sm"
+                        />
+                        <div>
+                          <p className="font-medium">{u.fullName || u.email}</p>
+                          <p className="font-mono text-xs text-muted-foreground">
+                            {u.email}
+                          </p>
+                        </div>
+                      </div>
                     </TableCell>
                     <TableCell>
                       {u.role === "admin" ? (
@@ -124,11 +138,15 @@ export default async function UsersPage({
                     </TableCell>
                     <TableCell>{u.branch?.name ?? "Todas"}</TableCell>
                     <TableCell>
-                      <div className="flex flex-wrap gap-1">
+                      <div className="flex flex-wrap gap-1.5">
                         {u.active ? (
-                          <Badge variant="success">Activo</Badge>
+                          <Badge variant="success" dot>
+                            Activo
+                          </Badge>
                         ) : (
-                          <Badge variant="warning">Desactivado</Badge>
+                          <Badge variant="warning" dot>
+                            Desactivado
+                          </Badge>
                         )}
                         {!u.supabaseUserId && (
                           <Badge variant="outline">Pendiente 1er login</Badge>
@@ -143,13 +161,18 @@ export default async function UsersPage({
                           </Link>
                         </Button>
                         <form action={toggleAppUserActiveAction.bind(null, u.id)}>
-                          <input type="hidden" name="active" value={String(!u.active)} />
+                          <input
+                            type="hidden"
+                            name="active"
+                            value={String(!u.active)}
+                          />
                           <Button type="submit" variant="outline" size="sm">
                             {u.active ? "Desactivar" : "Activar"}
                           </Button>
                         </form>
                         <ConfirmForm
                           action={deleteAppUserAction.bind(null, u.id)}
+                          confirmLabel="Eliminar"
                           message={`¿Eliminar el perfil de ${u.email}?`}
                         >
                           <Button

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildMonthlyComparison } from "./reports.service";
+import { buildMonthlyComparison, summarizeBranchCosts } from "./reports.service";
 
 const zeroItem = {
   baseAmount: "0.00",
@@ -71,5 +71,57 @@ describe("buildMonthlyComparison", () => {
     expect(result.months[1].unjustifiedAbsences).toBe(1);
     expect(result.months[1].lateArrivals).toBe(2);
     expect(result.months[1].vacationDays).toBe(7);
+  });
+
+  it("reparte el costo por sucursal usando branchShares cuando un vendedor rota entre locales", () => {
+    const rows = summarizeBranchCosts([
+      {
+        ...zeroItem,
+        branchName: "Shopping 1",
+        hoursAmount: "1000000.00",
+        netTotal: "1000000.00",
+        paidTransfer: "500000.00",
+        employee: { fullName: "María González" },
+        branchShares: [
+          {
+            branchName: "Shopping 1",
+            haberesAmount: "800000.00",
+            descuentosAmount: "0.00",
+            manualAdjustment: "0.00",
+            netAmount: "800000.00",
+          },
+          {
+            branchName: "Local Calle",
+            haberesAmount: "200000.00",
+            descuentosAmount: "0.00",
+            manualAdjustment: "0.00",
+            netAmount: "200000.00",
+          },
+        ],
+      },
+    ]);
+
+    expect(rows).toEqual([
+      {
+        branchName: "Shopping 1",
+        employeeCount: 1,
+        haberes: "800000.00",
+        descuentos: "0.00",
+        manualAdjustment: "0.00",
+        netTotal: "800000.00",
+        paid: "400000.00",
+        pending: "400000.00",
+      },
+      {
+        branchName: "Local Calle",
+        employeeCount: 1,
+        haberes: "200000.00",
+        descuentos: "0.00",
+        manualAdjustment: "0.00",
+        netTotal: "200000.00",
+        paid: "100000.00",
+        pending: "100000.00",
+      },
+    ]);
   });
 });

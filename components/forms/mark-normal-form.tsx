@@ -11,9 +11,8 @@ import { Button } from "@/components/ui/button";
 import { FormError } from "./form-error";
 
 /**
- * Botón de carga rápida: crea la asistencia normal faltante del día o de la
- * semana sin pisar registros existentes. En caso de error lo muestra inline
- * (el éxito redirige a la grilla con el resumen).
+ * Confirma la asistencia faltante del día o de la semana siguiendo el Plan mensual
+ * (o el Régimen horario vigente, marcando francos automáticamente) sin pisar registros cargados.
  */
 export function MarkNormalForm({
   branchId,
@@ -41,18 +40,24 @@ export function MarkNormalForm({
           type="submit"
           disabled={pending}
           size={compact ? "sm" : "default"}
-          variant={compact ? "ghost" : "secondary"}
-          title={mode === "day" ? "Marcar asistencia normal del día" : "Marcar asistencia normal de toda la semana"}
-          className={compact ? "h-6 px-1.5 text-[11px] text-muted-foreground" : undefined}
+          variant={compact ? "ghost" : "default"}
+          title={
+            mode === "day"
+              ? "Confirmar el día según plan/régimen (incluye francos)"
+              : "Confirmar toda la semana según plan/régimen (incluye francos)"
+          }
+          className={
+            compact ? "h-6 px-1.5 text-[11px] text-muted-foreground" : undefined
+          }
         >
           {compact ? (
             <>
-              <Check className="size-3.5" /> Normal
+              <Check className="size-3.5" aria-hidden="true" /> Confirmar
             </>
           ) : (
             <>
-              <CalendarCheck2 className="size-4" />
-              {pending ? "Cargando…" : "Marcar asistencia normal de la semana"}
+              <CalendarCheck2 className="size-4" aria-hidden="true" />
+              {pending ? "Confirmando…" : "Confirmar semana según plan"}
             </>
           )}
         </Button>

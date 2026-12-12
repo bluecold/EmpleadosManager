@@ -76,13 +76,14 @@ export async function listEmployees(filters: EmployeeFilters = {}) {
 export async function getEmployee(id: string) {
   return cachedQuery(
     `employees:detail:${id}`,
-    ["employees", "branches", "attendance", "vacations", "advances", "payroll"],
+    ["employees", "branches", "attendance", "vacations", "advances", "payroll", "planning"],
     () =>
       prisma.employee.findUnique({
         where: { id },
         include: {
           branch: true,
           salaryHistory: { orderBy: { effectiveDate: "desc" } },
+          workSchedules: { orderBy: { effectiveFrom: "desc" } },
           _count: {
             select: { attendances: true, vacations: true, advances: true, payrollItems: true },
           },

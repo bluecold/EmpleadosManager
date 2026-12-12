@@ -1,5 +1,5 @@
-import { prisma } from "@/lib/prisma";
 import { sumMoneyStrings } from "@/lib/money";
+import { prisma } from "@/lib/prisma";
 import { cachedQuery } from "@/lib/server-cache";
 
 const HABERES_FIELDS = [
@@ -21,6 +21,14 @@ const DESCUENTOS_FIELDS = [
 
 type MoneyLike = { toString(): string };
 
+export interface BranchShareSnapshot {
+  branchName: string;
+  haberesAmount: MoneyLike;
+  descuentosAmount: MoneyLike;
+  manualAdjustment: MoneyLike;
+  netAmount: MoneyLike;
+}
+
 export interface BranchCostItem {
   branchName: string | null;
   baseAmount: MoneyLike;
@@ -39,6 +47,7 @@ export interface BranchCostItem {
   paidCash: MoneyLike;
   paidTransfer: MoneyLike;
   employee: { fullName: string };
+  branchShares?: BranchShareSnapshot[];
 }
 
 export interface BranchCostRow {
@@ -52,33 +61,105 @@ export interface BranchCostRow {
   pending: string;
 }
 
-/** Costo laboral por sucursal (según la sucursal snapshot de cada ítem). */
-export function summarizeBranchCosts(items: BranchCostItem[]): BranchCostRow[] {
-  const byBranch = new Map<string, BranchCostItem[]>();
-  for (const item of items) {
-    const name = item.branchName ?? "Sin sucursal";
-    const list = byBranch.get(name) ?? [];
-    list.push(item);
-    byBranch.set(name, list);
+/** Reparte el monto pagado de un recibo proporcionalmente entre sus cuotas de sucursal al centavo. */
+function splitPaidByShares(paidTotal: string, shares: BranchShareSnapshot[]): string[] {
+  if (shares.length === 0) return [];
+  if (shares.length === 1) return [paidTotal];
+
+  const paidCents = Math.round(Number(paidTotal) * 100);
+  if (paidCents === 0) return shares.map(() => "0.00");
+
+  const netCentsList = shares.map((s) =>
+    Math.max(0, Math.round(Number(s.netAmount.toString()) * 100)),
+  );
+  const sumNet = netCentsList.reduce((a, b) => a + b, 0);
+  if (sumNet <= 0) {
+    return shares.map((_, idx) => (idx === 0 ? paidTotal : "0.00"));
   }
 
-  const rows: BranchCostRow[] = [...byBranch.entries()].map(([branchName, list]) => {
-    const haberes = sumMoneyStrings(
-      HABERES_FIELDS.flatMap((f) => list.map((i) => i[f].toString())),
-    );
-    const descuentos = sumMoneyStrings(
-      DESCUENTOS_FIELDS.flatMap((f) => list.map((i) => i[f].toString())),
-    );
-    const manualAdjustment = sumMoneyStrings(list.map((i) => i.manualAdjustmentAmount.toString()));
-    const netTotal = sumMoneyStrings(list.map((i) => i.netTotal.toString()));
-    const paid = sumMoneyStrings([
-      sumMoneyStrings(list.map((i) => i.paidCash.toString())),
-      sumMoneyStrings(list.map((i) => i.paidTransfer.toString())),
+  const allocated = netCentsList.map((nc) => Math.floor((paidCents * nc) / sumNet));
+  let remainder = paidCents - allocated.reduce((a, b) => a + b, 0);
+  for (let i = 0; i < allocated.length && remainder > 0; i++) {
+    allocated[i] += 1;
+    remainder -= 1;
+  }
+  return allocated.map((c) => (c / 100).toFixed(2));
+}
+
+/**
+ * Costo laboral por sucursal:
+ * Si el ítem posee `branchShares` (reparto proporcional por horas en cada local),
+ * imputa cada cuota a su sucursal correspondiente; si no, usa `branchName` del ítem.
+ */
+export function summarizeBranchCosts(items: BranchCostItem[]): BranchCostRow[] {
+  type Accum = {
+    employees: Set<string>;
+    haberes: string[];
+    descuentos: string[];
+    manual: string[];
+    net: string[];
+    paid: string[];
+  };
+  const byBranch = new Map<string, Accum>();
+
+  const ensure = (name: string): Accum => {
+    const existing = byBranch.get(name);
+    if (existing) return existing;
+    const created: Accum = {
+      employees: new Set(),
+      haberes: [],
+      descuentos: [],
+      manual: [],
+      net: [],
+      paid: [],
+    };
+    byBranch.set(name, created);
+    return created;
+  };
+
+  items.forEach((item, idx) => {
+    const empKey = `${item.employee.fullName}#${idx}`;
+    const itemPaid = sumMoneyStrings([
+      item.paidCash.toString(),
+      item.paidTransfer.toString(),
     ]);
+
+    if (item.branchShares && item.branchShares.length > 0) {
+      const paidSplits = splitPaidByShares(itemPaid, item.branchShares);
+      item.branchShares.forEach((s, sIdx) => {
+        const acc = ensure(s.branchName || "Sin sucursal");
+        acc.employees.add(empKey);
+        acc.haberes.push(s.haberesAmount.toString());
+        acc.descuentos.push(s.descuentosAmount.toString());
+        acc.manual.push(s.manualAdjustment.toString());
+        acc.net.push(s.netAmount.toString());
+        acc.paid.push(paidSplits[sIdx]);
+      });
+    } else {
+      const acc = ensure(item.branchName ?? "Sin sucursal");
+      acc.employees.add(empKey);
+      acc.haberes.push(
+        sumMoneyStrings(HABERES_FIELDS.map((f) => item[f].toString())),
+      );
+      acc.descuentos.push(
+        sumMoneyStrings(DESCUENTOS_FIELDS.map((f) => item[f].toString())),
+      );
+      acc.manual.push(item.manualAdjustmentAmount.toString());
+      acc.net.push(item.netTotal.toString());
+      acc.paid.push(itemPaid);
+    }
+  });
+
+  const rows: BranchCostRow[] = [...byBranch.entries()].map(([branchName, acc]) => {
+    const haberes = sumMoneyStrings(acc.haberes);
+    const descuentos = sumMoneyStrings(acc.descuentos);
+    const manualAdjustment = sumMoneyStrings(acc.manual);
+    const netTotal = sumMoneyStrings(acc.net);
+    const paid = sumMoneyStrings(acc.paid);
     const pending = sumMoneyStrings([netTotal, `-${paid}`]);
     return {
       branchName,
-      employeeCount: list.length,
+      employeeCount: acc.employees.size,
       haberes,
       descuentos,
       manualAdjustment,
@@ -97,10 +178,8 @@ export interface CashSummary {
   paidTransfer: string;
   paidTotal: string;
   pendingTotal: string;
-  /** Restante esperado en efectivo (preferencia del empleado), sin pagos ya hechos. */
   pendingCashExpected: string;
   pendingTransferExpected: string;
-  /** Restante de empleados con preferencia mixta (el reparto se define al pagar). */
   pendingMixed: string;
 }
 
@@ -111,7 +190,6 @@ type CashItem = {
   employee: { preferredPaymentMethod: string };
 };
 
-/** Resumen de caja: lo pagado por canal y lo que falta según preferencia de cobro. */
 export function summarizeCash(items: CashItem[]): CashSummary {
   const paidCash = sumMoneyStrings(items.map((i) => i.paidCash.toString()));
   const paidTransfer = sumMoneyStrings(items.map((i) => i.paidTransfer.toString()));
@@ -170,7 +248,6 @@ type PendingSourceItem = {
   };
 };
 
-/** Deriva empleados con saldo pendiente en memoria a partir de los ítems ya cargados. */
 export function extractPendingPayments(items: PendingSourceItem[]) {
   return items
     .map((item) => {
@@ -197,7 +274,6 @@ export function extractPendingPayments(items: PendingSourceItem[]) {
     .filter((row) => Number(row.remaining) > 0);
 }
 
-/** Empleados con saldo pendiente, con alias/CBU a mano para copiar rápido. */
 export async function listPendingPayments(payrollId: string) {
   const items = await prisma.payrollItem.findMany({
     where: { payrollId },
@@ -221,6 +297,7 @@ export async function listPendingPayments(payrollId: string) {
 const payrollItemsInclude = {
   items: {
     include: {
+      branchShares: true,
       employee: {
         select: {
           id: true,
@@ -238,7 +315,6 @@ const payrollItemsInclude = {
   },
 };
 
-/** Última liquidación (solo cabecera). */
 export async function getLatestPayrollPeriod() {
   return cachedQuery(
     "reports:latest-period",
@@ -252,7 +328,6 @@ export async function getLatestPayrollPeriod() {
   );
 }
 
-/** Última liquidación completa en un solo query (evita waterfall en dashboard y reportes). */
 export async function getLatestPayrollWithItems() {
   return cachedQuery(
     "reports:latest-with-items",
@@ -266,7 +341,6 @@ export async function getLatestPayrollWithItems() {
   );
 }
 
-/** Ítems completos de un período (para reportes, dashboard y exportaciones). */
 export async function getPayrollItemsByPeriod(month: number, year: number) {
   return cachedQuery(
     `reports:period:${year}-${month}`,
@@ -294,7 +368,6 @@ export interface MonthlyComparisonRow {
   unjustifiedAbsences: number;
   lateArrivals: number;
   vacationDays: number;
-  /** Variación porcentual del neto respecto al período anterior, o null si no aplica. */
   deltaNetPercent: number | null;
   byBranch: Record<string, string>;
 }
@@ -316,7 +389,6 @@ type ComparisonPayrollSource = {
   })[];
 };
 
-/** Construye la serie histórica comparativa (orden cronológico ascendente) en memoria. */
 export function buildMonthlyComparison(
   payrollsDesc: ComparisonPayrollSource[],
 ): MonthlyComparison {
@@ -340,11 +412,21 @@ export function buildMonthlyComparison(
     const byBranch: Record<string, string> = {};
     const grouped = new Map<string, string[]>();
     for (const item of p.items) {
-      const bName = item.branchName ?? "Sin sucursal";
-      branchSet.add(bName);
-      const list = grouped.get(bName) ?? [];
-      list.push(item.netTotal.toString());
-      grouped.set(bName, list);
+      if (item.branchShares && item.branchShares.length > 0) {
+        for (const s of item.branchShares) {
+          const bName = s.branchName || "Sin sucursal";
+          branchSet.add(bName);
+          const list = grouped.get(bName) ?? [];
+          list.push(s.netAmount.toString());
+          grouped.set(bName, list);
+        }
+      } else {
+        const bName = item.branchName ?? "Sin sucursal";
+        branchSet.add(bName);
+        const list = grouped.get(bName) ?? [];
+        list.push(item.netTotal.toString());
+        grouped.set(bName, list);
+      }
     }
     for (const [bName, vals] of grouped.entries()) {
       byBranch[bName] = sumMoneyStrings(vals);
@@ -353,11 +435,14 @@ export function buildMonthlyComparison(
     let deltaNetPercent: number | null = null;
     if (idx > 0) {
       const prevNet = Number(
-        sumMoneyStrings(chronological[idx - 1].items.map((i) => i.netTotal.toString())),
+        sumMoneyStrings(
+          chronological[idx - 1].items.map((i) => i.netTotal.toString()),
+        ),
       );
       const curNet = Number(netTotal);
       if (prevNet > 0) {
-        deltaNetPercent = Math.round(((curNet - prevNet) / prevNet) * 1000) / 10;
+        deltaNetPercent =
+          Math.round(((curNet - prevNet) / prevNet) * 1000) / 10;
       }
     }
 
@@ -386,8 +471,9 @@ export function buildMonthlyComparison(
   };
 }
 
-/** Últimos `limit` períodos liquidados para reportes históricos comparativos. */
-export async function listMonthlyComparison(limit = 12): Promise<MonthlyComparison> {
+export async function listMonthlyComparison(
+  limit = 12,
+): Promise<MonthlyComparison> {
   return cachedQuery(
     `reports:comparison:${limit}`,
     ["payroll", "employees", "branches"],
@@ -421,6 +507,15 @@ export async function listMonthlyComparison(limit = 12): Promise<MonthlyComparis
               unjustifiedAbsences: true,
               lateArrivals: true,
               vacationDays: true,
+              branchShares: {
+                select: {
+                  branchName: true,
+                  haberesAmount: true,
+                  descuentosAmount: true,
+                  manualAdjustment: true,
+                  netAmount: true,
+                },
+              },
             },
           },
         },

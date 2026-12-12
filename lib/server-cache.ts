@@ -10,6 +10,7 @@ export type CacheTag =
   | "branches"
   | "holidays"
   | "employees"
+  | "planning"
   | "attendance"
   | "vacations"
   | "advances"

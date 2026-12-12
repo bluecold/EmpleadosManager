@@ -44,8 +44,11 @@ export default async function PrivateLayout({
       </a>
       <AppSidebar userEmail={ctx?.email} role={role} branchName={branchName} />
       <div className="flex min-w-0 flex-1 flex-col">
-        <MobileNav role={role} />
-        <main id="main-content" className="flex-1 bg-muted/40 p-4 md:p-6">
+        <MobileNav role={role} userEmail={ctx?.email} branchName={branchName} />
+        <main
+          id="main-content"
+          className="flex-1 bg-background px-4 py-5 md:px-7 md:py-6"
+        >
           {children}
         </main>
       </div>

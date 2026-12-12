@@ -1,19 +1,35 @@
-import type { AttendanceStatus, PayType } from "@prisma/client";
-import { prisma } from "@/lib/prisma";
-import { formatDate } from "@/lib/dates";
-import { cachedQuery, invalidateCache } from "@/lib/server-cache";
+import type { AttendanceStatus, EmployeeRole, PayType } from "@prisma/client";
+
+import {
+  buildMonFriWeeklyPattern,
+  computeHoursFromTimeRange,
+  parseHHMM,
+  resolveDayFromSchedule,
+  resolveEffectiveSchedule,
+  resolvePayableAttendanceHours,
+} from "@/domain/schedules";
 import { addDays, getWeekDays, isEmployedOn, startOfWeekMonday } from "@/domain/week";
-import { listVacationsBetween } from "./vacations.service";
+import { formatDate } from "@/lib/dates";
+import { prisma } from "@/lib/prisma";
+import { cachedQuery, invalidateCache } from "@/lib/server-cache";
 import { listHolidaysBetween } from "./holidays.service";
+import { getCompensatoryBalancesMap } from "./planning.service";
+import { listVacationsBetween } from "./vacations.service";
 
 export interface AttendanceInput {
   employeeId: string;
   branchId: string;
   date: Date;
   shiftLabel: string | null;
+  startTime?: string | null;
+  endTime?: string | null;
   status: AttendanceStatus;
   /** String normalizado para Decimal, o null. */
   hoursWorked: string | null;
+  /** Horas trabajadas enviadas al saldo compensatorio (+) en lugar de pagarse en el mes. */
+  bankedHours?: string | null;
+  /** Horas tomadas como franco compensatorio (−) este día. */
+  compensatedHours?: string | null;
   lateMinutes: number;
   isHoliday: boolean;
   /** "1" jornada completa | "0.5" media jornada (solo si es feriado trabajado). */
@@ -27,6 +43,7 @@ export interface AttendanceInput {
 type EmployeeLite = {
   id: string;
   fullName: string;
+  role: EmployeeRole;
   payType: PayType;
   hireDate: Date;
   terminationDate: Date | null;
@@ -35,13 +52,22 @@ type EmployeeLite = {
   defaultHours: { toString(): string } | null;
 };
 
+const employeeLiteSelect = {
+  id: true,
+  fullName: true,
+  role: true,
+  payType: true,
+  hireDate: true,
+  terminationDate: true,
+  branchId: true,
+  defaultShift: true,
+  defaultHours: true,
+} as const;
+
 async function getEmployeeLite(id: string): Promise<EmployeeLite> {
   const emp = await prisma.employee.findUnique({
     where: { id },
-    select: {
-      id: true, fullName: true, payType: true, hireDate: true,
-      terminationDate: true, branchId: true, defaultShift: true, defaultHours: true,
-    },
+    select: employeeLiteSelect,
   });
   if (!emp) throw new Error("El empleado seleccionado no existe.");
   return emp;
@@ -53,23 +79,27 @@ function validateCommon(employee: EmployeeLite, input: AttendanceInput) {
       `El empleado no estaba en relación laboral el ${formatDate(input.date)} (ingreso/baja).`,
     );
   }
-  if (!Number.isInteger(input.lateMinutes) || input.lateMinutes < 0 || input.lateMinutes > 720) {
+  if (
+    !Number.isInteger(input.lateMinutes) ||
+    input.lateMinutes < 0 ||
+    input.lateMinutes > 720
+  ) {
     throw new Error("Los minutos de llegada tarde deben ser un entero entre 0 y 720.");
   }
   const fraction = Number(input.holidayFraction);
   if (input.isHoliday && fraction !== 1 && fraction !== 0.5) {
-    throw new Error("El feriado trabajado puede ser jornada completa (1) o media jornada (0.5).");
+    throw new Error(
+      "El feriado trabajado puede ser jornada completa (1) o media jornada (0.5).",
+    );
+  }
+  if (input.startTime && parseHHMM(input.startTime) == null) {
+    throw new Error("La hora de entrada debe tener formato HH:mm.");
+  }
+  if (input.endTime && parseHHMM(input.endTime) == null) {
+    throw new Error("La hora de salida debe tener formato HH:mm.");
   }
 }
 
-/**
- * Normaliza y valida un registro diario:
- * - Si no trabajó: sin horas ni tarde.
- * - Por hora trabajado: horas obligatorias (>0, ≤24).
- * - Un día dentro de vacaciones registradas no admite registro manual
- *   (la fuente de verdad es VacationRecord).
- * - `isHoliday` se fuerza si la fecha está en el calendario de feriados.
- */
 async function normalizeAttendance(input: AttendanceInput) {
   const employee = await getEmployeeLite(input.employeeId);
   const branch = await prisma.branch.findUnique({
@@ -99,20 +129,45 @@ async function normalizeAttendance(input: AttendanceInput) {
     select: { id: true },
   });
   const worked = input.status === "worked";
+  const compOff = input.status === "compensatory_off";
+
+  const cleanStart = worked && input.startTime?.trim() ? input.startTime.trim() : null;
+  const cleanEnd = worked && input.endTime?.trim() ? input.endTime.trim() : null;
 
   let hoursWorked: string | null = null;
-  if (worked && input.hoursWorked != null) {
-    const h = Number(input.hoursWorked);
-    if (!Number.isFinite(h) || h <= 0 || h > 24) {
-      throw new Error("Las horas trabajadas deben ser mayores a 0 y hasta 24.");
+  if (worked) {
+    const rawHours =
+      input.hoursWorked ??
+      (cleanStart && cleanEnd ? computeHoursFromTimeRange(cleanStart, cleanEnd) : null);
+    if (rawHours != null) {
+      const h = Number(rawHours);
+      if (!Number.isFinite(h) || h <= 0 || h > 24) {
+        throw new Error("Las horas trabajadas deben ser mayores a 0 y hasta 24.");
+      }
+      hoursWorked = rawHours;
     }
-    hoursWorked = input.hoursWorked;
   }
   if (worked && employee.payType === "hourly" && hoursWorked == null) {
     throw new Error(
-      "Para el personal por hora es obligatorio cargar las horas trabajadas.",
+      "Para el personal por hora es obligatorio cargar las horas trabajadas (o entrada y salida).",
     );
   }
+
+  const bankedHours = worked && input.bankedHours ? input.bankedHours : "0.00";
+  const compensatedHours =
+    compOff && input.compensatedHours
+      ? input.compensatedHours
+      : compOff
+        ? (employee.defaultHours?.toString() ?? "7.00")
+        : "0.00";
+
+  // Valida coherencia entre estado, horas trabajadas, horas al banco y horas compensadas
+  resolvePayableAttendanceHours({
+    status: input.status,
+    hoursWorked,
+    bankedHours,
+    compensatedHours,
+  });
 
   const isHoliday = worked && (input.isHoliday || Boolean(holidayOnDate));
 
@@ -120,9 +175,13 @@ async function normalizeAttendance(input: AttendanceInput) {
     employeeId: input.employeeId,
     branchId: input.branchId,
     date: input.date,
-    shiftLabel: input.shiftLabel?.trim() ? input.shiftLabel.trim() : null,
+    shiftLabel: worked && input.shiftLabel?.trim() ? input.shiftLabel.trim() : null,
+    startTime: cleanStart,
+    endTime: cleanEnd,
     status: input.status,
     hoursWorked: worked ? hoursWorked : null,
+    bankedHours,
+    compensatedHours,
     lateMinutes: worked ? input.lateMinutes : 0,
     isHoliday,
     holidayFraction: isHoliday ? input.holidayFraction : "1",
@@ -136,7 +195,6 @@ async function normalizeAttendance(input: AttendanceInput) {
   };
 }
 
-/** Alta o edición del registro de un empleado en una fecha (único por empleado+fecha). */
 export async function upsertAttendance(input: AttendanceInput) {
   const data = await normalizeAttendance(input);
   const saved = await prisma.scheduleAttendance.upsert({
@@ -144,7 +202,7 @@ export async function upsertAttendance(input: AttendanceInput) {
     create: data,
     update: data,
   });
-  invalidateCache("attendance", "branches");
+  invalidateCache("attendance", "branches", "employees");
   return saved;
 }
 
@@ -152,7 +210,16 @@ export async function getAttendance(id: string) {
   return prisma.scheduleAttendance.findUnique({
     where: { id },
     include: {
-      employee: { select: { id: true, fullName: true, payType: true, branchId: true, defaultShift: true, defaultHours: true } },
+      employee: {
+        select: {
+          id: true,
+          fullName: true,
+          payType: true,
+          branchId: true,
+          defaultShift: true,
+          defaultHours: true,
+        },
+      },
       branch: { select: { id: true, name: true } },
     },
   });
@@ -163,40 +230,48 @@ export async function deleteAttendance(id: string) {
     where: { id },
     select: { id: true, attachmentPath: true },
   });
-  invalidateCache("attendance", "branches");
+  invalidateCache("attendance", "branches", "employees");
   return deleted;
 }
 
 export interface WeeklyGrid {
   weekStart: Date;
   weekDays: Date[];
-  /** Empleados con sucursal principal = la consultada, más quienes cubrieron turnos ahí en la semana. */
   employees: EmployeeLite[];
-  attendances: (Awaited<ReturnType<typeof prisma.scheduleAttendance.findMany>>[number] & {
+  attendances: (Awaited<
+    ReturnType<typeof prisma.scheduleAttendance.findMany>
+  >[number] & {
     branch: { id: string; name: string };
   })[];
+  plannedShifts: (Awaited<ReturnType<typeof prisma.plannedShift.findMany>>[number] & {
+    branch: { id: string; name: string };
+  })[];
+  compensatoryByEmployee: Record<string, string>;
   vacations: Awaited<ReturnType<typeof listVacationsBetween>>;
   holidays: Awaited<ReturnType<typeof listHolidaysBetween>>;
 }
 
-const employeeLiteSelect = {
-  id: true, fullName: true, payType: true, hireDate: true,
-  terminationDate: true, branchId: true, defaultShift: true, defaultHours: true,
-} as const;
-
-/** Datos de la grilla semanal de una sucursal (empleados + registros + vacaciones + feriados). */
-export async function getWeeklyGrid(branchId: string, anyDateInWeek: Date): Promise<WeeklyGrid> {
+export async function getWeeklyGrid(
+  branchId: string,
+  anyDateInWeek: Date,
+): Promise<WeeklyGrid> {
   const weekStart = startOfWeekMonday(anyDateInWeek);
   const weekKey = `attendance:grid:${branchId}:${weekStart.toISOString().slice(0, 10)}`;
 
   return cachedQuery(
     weekKey,
-    ["attendance", "employees", "branches", "vacations", "holidays"],
+    ["attendance", "planning", "employees", "branches", "vacations", "holidays"],
     async () => {
       const weekDays = getWeekDays(weekStart);
       const weekEnd = weekDays[6];
 
-      const [principalEmployees, weekAttendances, vacations, holidays] = await Promise.all([
+      const [
+        principalEmployees,
+        weekAttendances,
+        weekPlannedShifts,
+        vacations,
+        holidays,
+      ] = await Promise.all([
         prisma.employee.findMany({
           where: {
             branchId,
@@ -206,24 +281,26 @@ export async function getWeeklyGrid(branchId: string, anyDateInWeek: Date): Prom
           orderBy: { fullName: "asc" },
           select: employeeLiteSelect,
         }),
-        // Trae tanto turnos trabajados EN esta sucursal (coberturas entrantes) como
-        // turnos de empleados propios cubriendo OTRA sucursal (evita mostrar celdas vacías y pisarlas).
         prisma.scheduleAttendance.findMany({
           where: {
             date: { gte: weekStart, lte: weekEnd },
-            OR: [
-              { branchId },
-              { employee: { branchId } },
-            ],
+            OR: [{ branchId }, { employee: { branchId } }],
           },
           orderBy: { date: "asc" },
           include: {
-            employee: {
-              select: { ...employeeLiteSelect },
-            },
-            branch: {
-              select: { id: true, name: true },
-            },
+            employee: { select: employeeLiteSelect },
+            branch: { select: { id: true, name: true } },
+          },
+        }),
+        prisma.plannedShift.findMany({
+          where: {
+            date: { gte: weekStart, lte: weekEnd },
+            OR: [{ branchId }, { employee: { branchId } }],
+          },
+          orderBy: { date: "asc" },
+          include: {
+            employee: { select: employeeLiteSelect },
+            branch: { select: { id: true, name: true } },
           },
         }),
         listVacationsBetween(weekStart, weekEnd),
@@ -237,9 +314,28 @@ export async function getWeeklyGrid(branchId: string, anyDateInWeek: Date): Prom
           byId.set(a.employeeId, a.employee);
         }
       }
-      const employees = [...byId.values()].sort((a, b) => a.fullName.localeCompare(b.fullName));
+      for (const p of weekPlannedShifts) {
+        if (p.branchId === branchId && !byId.has(p.employeeId)) {
+          byId.set(p.employeeId, p.employee);
+        }
+      }
+      const employees = [...byId.values()].sort((a, b) =>
+        a.fullName.localeCompare(b.fullName),
+      );
 
-      return { weekStart, weekDays, employees, attendances: weekAttendances, vacations, holidays };
+      const balancesMap = await getCompensatoryBalancesMap(employees.map((e) => e.id));
+      const compensatoryByEmployee = Object.fromEntries(balancesMap.entries());
+
+      return {
+        weekStart,
+        weekDays,
+        employees,
+        attendances: weekAttendances,
+        plannedShifts: weekPlannedShifts,
+        compensatoryByEmployee,
+        vacations,
+        holidays,
+      };
     },
     60_000,
   );
@@ -247,14 +343,19 @@ export async function getWeeklyGrid(branchId: string, anyDateInWeek: Date): Prom
 
 export interface MarkNormalResult {
   created: number;
+  workedCreated: number;
+  dayOffCreated: number;
   skippedExisting: number;
   skippedVacation: number;
   skippedNoDefaultHours: number;
 }
 
 /**
- * Marca la asistencia normal para un rango de fechas en una sola tanda de DB
- * (1 lectura paralela + 1 createMany con skipDuplicates).
+ * Confirma la asistencia de un rango de fechas según:
+ * 1) El `PlannedShift` publicado para ese empleado/fecha en esta sucursal (incluye coberturas desde otro local y francos asignados).
+ * 2) Si no hay plan mensual para ese día, el `EmployeeWorkSchedule` vigente del empleado (ej. Lun–Vie para administrativos).
+ * 3) Fallback a horas/turno habitual del legajo (respetando franco Sáb/Dom para administrativos).
+ * Nunca sobrescribe registros ya cargados (`skipDuplicates: true`).
  */
 async function markNormalAttendanceForDates(
   branchId: string,
@@ -262,6 +363,8 @@ async function markNormalAttendanceForDates(
 ): Promise<MarkNormalResult> {
   const result: MarkNormalResult = {
     created: 0,
+    workedCreated: 0,
+    dayOffCreated: 0,
     skippedExisting: 0,
     skippedVacation: 0,
     skippedNoDefaultHours: 0,
@@ -271,16 +374,37 @@ async function markNormalAttendanceForDates(
   const from = dates[0];
   const to = dates[dates.length - 1];
 
-  const [employees, vacations, holidays] = await Promise.all([
-    prisma.employee.findMany({
-      where: { branchId, active: true },
-      select: employeeLiteSelect,
-    }),
-    listVacationsBetween(from, to),
-    listHolidaysBetween(from, to),
-  ]);
+  const [branchTemplates, principalEmployees, plannedInBranch, existingAtt, vacations, holidays] =
+    await Promise.all([
+      prisma.branchShiftTemplate.findMany({ where: { branchId } }),
+      prisma.employee.findMany({
+        where: { branchId, active: true },
+        include: { workSchedules: { orderBy: { effectiveFrom: "desc" } } },
+      }),
+      prisma.plannedShift.findMany({
+        where: {
+          date: { gte: from, lte: to },
+          OR: [{ branchId }, { employee: { branchId } }],
+        },
+        include: {
+          employee: {
+            include: { workSchedules: { orderBy: { effectiveFrom: "desc" } } },
+          },
+        },
+      }),
+      prisma.scheduleAttendance.findMany({
+        where: { date: { gte: from, lte: to } },
+        select: { employeeId: true, date: true },
+      }),
+      listVacationsBetween(from, to),
+      listHolidaysBetween(from, to),
+    ]);
 
+  const existingSet = new Set(
+    existingAtt.map((a) => `${a.employeeId}|${a.date.toISOString().slice(0, 10)}`),
+  );
   const holidayIsoSet = new Set(holidays.map((h) => h.date.toISOString().slice(0, 10)));
+
   const vacationsByEmployee = new Map<string, { startDate: Date; endDate: Date }[]>();
   for (const v of vacations) {
     const list = vacationsByEmployee.get(v.employeeId) ?? [];
@@ -288,54 +412,228 @@ async function markNormalAttendanceForDates(
     vacationsByEmployee.set(v.employeeId, list);
   }
 
-  const rows = [];
+  const planByKey = new Map<string, (typeof plannedInBranch)[number]>();
+  const employeesMap = new Map<string, (typeof principalEmployees)[number]>();
+  for (const e of principalEmployees) employeesMap.set(e.id, e);
+  for (const p of plannedInBranch) {
+    planByKey.set(`${p.employeeId}|${p.date.toISOString().slice(0, 10)}`, p);
+    if (p.branchId === branchId && !employeesMap.has(p.employeeId)) {
+      employeesMap.set(p.employeeId, p.employee);
+    }
+  }
+
+  const rows: {
+    employeeId: string;
+    branchId: string;
+    date: Date;
+    shiftLabel: string | null;
+    startTime: string | null;
+    endTime: string | null;
+    status: "worked" | "day_off";
+    hoursWorked: string | null;
+    lateMinutes: number;
+    isHoliday: boolean;
+    holidayFraction: string;
+    notes: string | null;
+  }[] = [];
+
   for (const date of dates) {
-    const isHoliday = holidayIsoSet.has(date.toISOString().slice(0, 10));
-    for (const e of employees) {
-      if (!isEmployedOn(e, date)) continue;
-      const empVacations = vacationsByEmployee.get(e.id) ?? [];
+    const iso = date.toISOString().slice(0, 10);
+    const isHoliday = holidayIsoSet.has(iso);
+
+    for (const emp of employeesMap.values()) {
+      if (!isEmployedOn(emp, date)) continue;
+      const key = `${emp.id}|${iso}`;
+      if (existingSet.has(key)) {
+        result.skippedExisting += 1;
+        continue;
+      }
+
+      const empVacations = vacationsByEmployee.get(emp.id) ?? [];
       if (empVacations.some((v) => date >= v.startDate && date <= v.endDate)) {
         result.skippedVacation += 1;
         continue;
       }
-      if (e.payType === "hourly" && e.defaultHours == null) {
+
+      const plan = planByKey.get(key);
+      if (plan) {
+        // Si ese día está planificado en OTRA sucursal, no se confirma desde esta sucursal.
+        if (plan.branchId !== branchId) continue;
+
+        if (plan.status === "day_off") {
+          rows.push({
+            employeeId: emp.id,
+            branchId,
+            date,
+            shiftLabel: null,
+            startTime: null,
+            endTime: null,
+            status: "day_off",
+            hoursWorked: null,
+            lateMinutes: 0,
+            isHoliday: false,
+            holidayFraction: "1",
+            notes: plan.notes,
+          });
+          result.dayOffCreated += 1;
+        } else {
+          const hrs = plan.plannedHours.toString();
+          if (emp.payType === "hourly" && Number(hrs) <= 0) {
+            result.skippedNoDefaultHours += 1;
+            continue;
+          }
+          rows.push({
+            employeeId: emp.id,
+            branchId,
+            date,
+            shiftLabel: plan.shiftLabel,
+            startTime: plan.startTime,
+            endTime: plan.endTime,
+            status: "worked",
+            hoursWorked: Number(hrs) > 0 ? hrs : emp.defaultHours?.toString() ?? null,
+            lateMinutes: 0,
+            isHoliday,
+            holidayFraction: "1",
+            notes: plan.notes,
+          });
+          result.workedCreated += 1;
+        }
+        continue;
+      }
+
+      // Sin plan mensual: solo aplica a empleados propios de esta sucursal según su régimen vigente
+      if (emp.branchId !== branchId) continue;
+
+      const eff = resolveEffectiveSchedule(emp.workSchedules, date);
+      if (eff) {
+        const resolved = resolveDayFromSchedule(eff, date, branchTemplates);
+        if (resolved.status === "day_off") {
+          rows.push({
+            employeeId: emp.id,
+            branchId,
+            date,
+            shiftLabel: null,
+            startTime: null,
+            endTime: null,
+            status: "day_off",
+            hoursWorked: null,
+            lateMinutes: 0,
+            isHoliday: false,
+            holidayFraction: "1",
+            notes: null,
+          });
+          result.dayOffCreated += 1;
+        } else {
+          rows.push({
+            employeeId: emp.id,
+            branchId,
+            date,
+            shiftLabel: resolved.shiftLabel,
+            startTime: resolved.startTime,
+            endTime: resolved.endTime,
+            status: "worked",
+            hoursWorked: resolved.plannedHours,
+            lateMinutes: 0,
+            isHoliday,
+            holidayFraction: "1",
+            notes: null,
+          });
+          result.workedCreated += 1;
+        }
+        continue;
+      }
+
+      // Fallback final (legajo sin plan ni régimen explícito)
+      if (emp.role === "administrativo") {
+        const fallbackHours = emp.defaultHours?.toString() ?? "6.00";
+        const resolved = resolveDayFromSchedule(
+          {
+            effectiveFrom: emp.hireDate,
+            kind: "fixed_weekly",
+            dailyHours: fallbackHours,
+            shiftLabel: emp.defaultShift ?? "Administración",
+            startTime: "09:00",
+            endTime: null,
+            restWeekday: 0,
+            weeklyPattern: buildMonFriWeeklyPattern(
+              fallbackHours,
+              "09:00",
+              emp.defaultShift ?? "Administración",
+            ),
+          },
+          date,
+          branchTemplates,
+        );
+        if (resolved.status === "day_off") {
+          rows.push({
+            employeeId: emp.id,
+            branchId,
+            date,
+            shiftLabel: null,
+            startTime: null,
+            endTime: null,
+            status: "day_off",
+            hoursWorked: null,
+            lateMinutes: 0,
+            isHoliday: false,
+            holidayFraction: "1",
+            notes: null,
+          });
+          result.dayOffCreated += 1;
+        } else {
+          rows.push({
+            employeeId: emp.id,
+            branchId,
+            date,
+            shiftLabel: resolved.shiftLabel,
+            startTime: resolved.startTime,
+            endTime: resolved.endTime,
+            status: "worked",
+            hoursWorked: resolved.plannedHours,
+            lateMinutes: 0,
+            isHoliday,
+            holidayFraction: "1",
+            notes: null,
+          });
+          result.workedCreated += 1;
+        }
+        continue;
+      }
+
+      if (emp.payType === "hourly" && emp.defaultHours == null) {
         result.skippedNoDefaultHours += 1;
         continue;
       }
+
       rows.push({
-        employeeId: e.id,
+        employeeId: emp.id,
         branchId,
         date,
-        shiftLabel: e.defaultShift,
-        status: "worked" as const,
-        hoursWorked: e.payType === "hourly" ? e.defaultHours : null,
+        shiftLabel: emp.defaultShift,
+        startTime: null,
+        endTime: null,
+        status: "worked",
+        hoursWorked: emp.defaultHours?.toString() ?? null,
         lateMinutes: 0,
         isHoliday,
         holidayFraction: "1",
         notes: null,
       });
+      result.workedCreated += 1;
     }
   }
 
   if (rows.length > 0) {
-    // createMany + skipDuplicates: si ya existe registro ese día, no lo toca.
     const { count } = await prisma.scheduleAttendance.createMany({
       data: rows,
       skipDuplicates: true,
     });
     result.created = count;
-    result.skippedExisting = rows.length - count;
-    if (count > 0) invalidateCache("attendance", "branches");
+    if (count > 0) invalidateCache("attendance", "branches", "employees");
   }
   return result;
 }
 
-/**
- * Marca la asistencia normal de un día para la sucursal: crea registros
- * `worked` SOLO donde no hay ninguno (nunca pisa excepciones cargadas),
- * usando turno y horas habituales del legajo. Saltea vacaciones registradas
- * y a quienes están por hora sin horas habituales cargadas.
- */
 export async function markNormalAttendanceForDay(
   branchId: string,
   date: Date,
@@ -343,7 +641,6 @@ export async function markNormalAttendanceForDay(
   return markNormalAttendanceForDates(branchId, [date]);
 }
 
-/** Igual al anterior, para los 7 días de la semana (Lun–Dom) en una sola tanda. */
 export async function markNormalAttendanceForWeek(
   branchId: string,
   anyDateInWeek: Date,
@@ -351,7 +648,6 @@ export async function markNormalAttendanceForWeek(
   return markNormalAttendanceForDates(branchId, getWeekDays(anyDateInWeek));
 }
 
-/** Rango Lun–Dom para una fecha cualquiera (helper de navegación en la UI). */
 export function weekRange(anyDateInWeek: Date): { start: Date; end: Date } {
   const start = startOfWeekMonday(anyDateInWeek);
   return { start, end: addDays(start, 6) };

@@ -32,6 +32,7 @@ export const BONUS_TYPE_LABELS: Record<AttendanceBonusType, string> = {
 export const ATTENDANCE_STATUS_LABELS: Record<AttendanceStatus, string> = {
   worked: "Trabajó",
   day_off: "Franco",
+  compensatory_off: "Franco compensatorio",
   absent_unjustified: "Falta injustificada",
   absent_justified: "Falta justificada",
   vacation: "Vacaciones",
@@ -40,10 +41,37 @@ export const ATTENDANCE_STATUS_LABELS: Record<AttendanceStatus, string> = {
 export const ATTENDANCE_STATUS_SHORT_LABELS: Record<AttendanceStatus, string> = {
   worked: "Trabajó",
   day_off: "Franco",
+  compensatory_off: "Franco comp.",
   absent_unjustified: "Falta",
   absent_justified: "Falta justif.",
   vacation: "Vacaciones",
 };
+
+export const SCHEDULE_KIND_LABELS = {
+  fixed_weekly: "Horario fijo semanal (Lun–Dom)",
+  rotating_6x1: "Turnos rotativos 6×1",
+} as const;
+
+/** Índice 0..6 compatible con Date.getUTCDay() (0 = Domingo). */
+export const UTC_WEEKDAY_LABELS = [
+  "Domingo",
+  "Lunes",
+  "Martes",
+  "Miércoles",
+  "Jueves",
+  "Viernes",
+  "Sábado",
+] as const;
+
+export const UTC_WEEKDAY_SHORT = [
+  "Dom",
+  "Lun",
+  "Mar",
+  "Mié",
+  "Jue",
+  "Vie",
+  "Sáb",
+] as const;
 
 export const ADVANCE_TYPE_LABELS: Record<AdvanceType, string> = {
   advance: "Adelanto / vale",

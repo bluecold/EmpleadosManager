@@ -20,6 +20,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { KpiCard } from "@/components/ui/kpi-card";
 import {
   Table,
   TableBody,
@@ -86,10 +87,10 @@ export default async function DashboardPage() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Dashboard</h1>
           <p className="text-sm text-muted-foreground">
-            Resumen operativo y estado de la última liquidación interna.
+            Resumen operativo y estado de tesorería de la última liquidación.
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           {payroll && (
             <Button asChild>
               <Link href={`/payroll/${payroll.id}`}>
@@ -108,26 +109,33 @@ export default async function DashboardPage() {
       {dbError && (
         <p
           role="alert"
-          className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900"
+          className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-sm text-amber-900"
         >
           <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" /> {dbError}
         </p>
       )}
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {QUICK_LINKS.map((item) => {
           const Icon = item.icon;
           return (
             <Link
               key={item.href}
               href={item.href}
-              className="group rounded-lg border bg-card p-4 shadow-sm transition-colors hover:border-foreground/25 hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="group flex items-start gap-3 rounded-xl border border-border/90 bg-card p-4 shadow-xs transition-colors hover:border-primary/40 hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
             >
-              <div className="flex items-center gap-2 text-sm font-semibold">
-                <Icon className="size-4 text-muted-foreground transition-colors group-hover:text-foreground" aria-hidden="true" />
-                {item.title}
+              <span
+                aria-hidden="true"
+                className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-primary/15 bg-accent text-primary transition-colors group-hover:bg-primary group-hover:text-primary-foreground"
+              >
+                <Icon className="size-4" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-foreground">{item.title}</p>
+                <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+                  {item.description}
+                </p>
               </div>
-              <p className="mt-1 text-xs text-muted-foreground">{item.description}</p>
             </Link>
           );
         })}
@@ -135,61 +143,64 @@ export default async function DashboardPage() {
 
       {payroll && cash ? (
         <>
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <Card>
-              <CardContent className="pt-5">
-                <p className="text-xs text-muted-foreground">Último período</p>
-                <p className="flex flex-wrap items-center gap-2 text-lg font-bold">
-                  {periodLabel(payroll.periodMonth, payroll.periodYear)}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <KpiCard
+              label="Último período"
+              accent="slate"
+              mono={false}
+              value={
+                <span className="flex flex-wrap items-center gap-2 text-lg sm:text-xl">
+                  <span>{periodLabel(payroll.periodMonth, payroll.periodYear)}</span>
                   {payroll.status === "closed" ? (
                     <Badge variant="success">
-                      <Lock className="mr-1 size-3" aria-hidden="true" /> Cerrada
+                      <Lock className="size-3" aria-hidden="true" /> Cerrada
                     </Badge>
                   ) : (
                     <Badge variant="warning">
-                      <PenLine className="mr-1 size-3" aria-hidden="true" /> Borrador
+                      <PenLine className="size-3" aria-hidden="true" /> Borrador
                     </Badge>
                   )}
-                </p>
-                <p className="text-xs text-muted-foreground tabular-nums">
-                  {payroll.items.length} empleados
-                </p>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent className="pt-5">
-                <p className="text-xs text-muted-foreground">Neto a pagar</p>
-                <p className="text-lg font-bold tabular-nums">{formatARS(cash.netTotal)}</p>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent className="pt-5">
-                <p className="text-xs text-muted-foreground">Pagado</p>
-                <p className="text-lg font-bold text-emerald-700 tabular-nums">
-                  {formatARS(cash.paidTotal)}
-                </p>
-                <p className="text-xs text-muted-foreground tabular-nums">
-                  efectivo {formatARS(cash.paidCash)} · transf. {formatARS(cash.paidTransfer)}
-                </p>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent className="pt-5">
-                <p className="text-xs text-muted-foreground">Pendiente</p>
-                <p className="text-lg font-bold text-red-700 tabular-nums">
-                  {formatARS(cash.pendingTotal)}
-                </p>
-                <p className="text-xs text-muted-foreground tabular-nums">
-                  efectivo {formatARS(cash.pendingCashExpected)} · transf.{" "}
+                </span>
+              }
+              hint={`${payroll.items.length} empleados liquidados`}
+            />
+
+            <KpiCard
+              label="Neto a pagar"
+              accent="jade"
+              value={formatARS(cash.netTotal)}
+              hint="Total liquidado del período"
+            />
+
+            <KpiCard
+              label="Pagado"
+              accent="emerald"
+              valueTone="emerald"
+              value={formatARS(cash.paidTotal)}
+              hint={
+                <span className="font-mono">
+                  ef. {formatARS(cash.paidCash)} · tr. {formatARS(cash.paidTransfer)}
+                </span>
+              }
+            />
+
+            <KpiCard
+              label="Pendiente de pago"
+              accent={Number(cash.pendingTotal) > 0 ? "crimson" : "emerald"}
+              valueTone={Number(cash.pendingTotal) > 0 ? "crimson" : "emerald"}
+              value={formatARS(cash.pendingTotal)}
+              hint={
+                <span className="font-mono">
+                  ef. {formatARS(cash.pendingCashExpected)} · tr.{" "}
                   {formatARS(cash.pendingTransferExpected)}
-                  {Number(cash.pendingMixed) > 0 && ` · mixto ${formatARS(cash.pendingMixed)}`}
-                </p>
-              </CardContent>
-            </Card>
+                  {Number(cash.pendingMixed) > 0 && ` · mix ${formatARS(cash.pendingMixed)}`}
+                </span>
+              }
+            />
           </div>
 
-          <Card>
-            <CardHeader className="flex-row items-center justify-between space-y-0">
+          <Card className="overflow-hidden">
+            <CardHeader className="flex-row items-center justify-between space-y-0 border-b border-border/70 pb-4">
               <div>
                 <CardTitle className="text-base">Costo laboral por sucursal</CardTitle>
                 <CardDescription>
@@ -200,7 +211,7 @@ export default async function DashboardPage() {
                 <Link href="/reports">Ver reportes</Link>
               </Button>
             </CardHeader>
-            <CardContent>
+            <CardContent className="p-0">
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -214,11 +225,17 @@ export default async function DashboardPage() {
                   {branchCosts.map((b) => (
                     <TableRow key={b.branchName}>
                       <TableCell className="font-medium">{b.branchName}</TableCell>
-                      <TableCell className="tabular-nums">{b.employeeCount}</TableCell>
-                      <TableCell className="text-right font-bold tabular-nums">
+                      <TableCell className="font-mono">{b.employeeCount}</TableCell>
+                      <TableCell className="text-right font-mono font-semibold">
                         {formatARS(b.netTotal)}
                       </TableCell>
-                      <TableCell className="text-right tabular-nums">
+                      <TableCell
+                        className={`text-right font-mono ${
+                          Number(b.pending) > 0
+                            ? "font-medium text-red-700"
+                            : "text-muted-foreground"
+                        }`}
+                      >
                         {formatARS(b.pending)}
                       </TableCell>
                     </TableRow>

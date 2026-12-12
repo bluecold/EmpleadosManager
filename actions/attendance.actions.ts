@@ -1,18 +1,17 @@
 "use server";
 
+import type { AttendanceStatus } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import type { AttendanceStatus } from "@prisma/client";
 
+import { startOfWeekMonday } from "@/domain/week";
+import { errorState, formString, type ActionState } from "@/lib/action-utils";
 import {
   assertBranchScope,
   requireAttendanceAccess,
 } from "@/lib/auth-guard";
-import { errorState, formString, type ActionState } from "@/lib/action-utils";
 import { parseDateInput, toDateInputValue } from "@/lib/dates";
-import { startOfWeekMonday } from "@/domain/week";
 import { prisma } from "@/lib/prisma";
-import { parseArAmount, parseNonNegativeInt } from "@/lib/validation";
 import {
   deleteAttendance,
   getAttendance,
@@ -25,10 +24,12 @@ import {
   removeAttendanceAttachment,
   uploadAttendanceAttachment,
 } from "@/lib/services/storage.service";
+import { parseArAmount, parseNonNegativeInt } from "@/lib/validation";
 
 const STATUSES: AttendanceStatus[] = [
   "worked",
   "day_off",
+  "compensatory_off",
   "absent_unjustified",
   "absent_justified",
 ];
@@ -45,11 +46,13 @@ function contextFrom(formData: FormData): { branchId: string; weekStart: Date } 
 }
 
 function summarize(r: MarkNormalResult): string {
-  const parts = [`${r.created} registros creados`];
-  if (r.skippedExisting) parts.push(`${r.skippedExisting} ya existían (no se tocaron)`);
-  if (r.skippedVacation) parts.push(`${r.skippedVacation} en vacaciones (salteados)`);
+  const parts = [
+    `${r.created} confirmados (${r.workedCreated} trabajados · ${r.dayOffCreated} francos)`,
+  ];
+  if (r.skippedExisting) parts.push(`${r.skippedExisting} ya cargados`);
+  if (r.skippedVacation) parts.push(`${r.skippedVacation} en vacaciones`);
   if (r.skippedNoDefaultHours) {
-    parts.push(`${r.skippedNoDefaultHours} por hora sin horas habituales (cargalas en el legajo)`);
+    parts.push(`${r.skippedNoDefaultHours} sin horas configuradas`);
   }
   return parts.join(" · ");
 }
@@ -70,19 +73,39 @@ export async function upsertAttendanceAction(
     const date = parseDateInput(formString(formData, "date"));
     if (!date) throw new Error("La fecha no es válida.");
     const status = formString(formData, "status") as AttendanceStatus;
-    if (!STATUSES.includes(status)) throw new Error("El estado seleccionado no es válido.");
+    if (!STATUSES.includes(status)) {
+      throw new Error("El estado seleccionado no es válido.");
+    }
 
     const hoursRaw = formString(formData, "hoursWorked").trim();
     const hoursWorked = hoursRaw ? parseArAmount(hoursRaw) : null;
-    if (hoursRaw && hoursWorked == null) throw new Error("Las horas trabajadas no son válidas (ej. 6,5).");
+    if (hoursRaw && hoursWorked == null) {
+      throw new Error("Las horas trabajadas no son válidas (ej. 7 o 6,5).");
+    }
+
+    const bankedRaw = formString(formData, "bankedHours").trim();
+    const bankedHours = bankedRaw ? parseArAmount(bankedRaw) : "0.00";
+    if (bankedRaw && bankedHours == null) {
+      throw new Error("Las horas enviadas a compensar no son válidas.");
+    }
+
+    const compRaw = formString(formData, "compensatedHours").trim();
+    const compensatedHours = compRaw ? parseArAmount(compRaw) : null;
+    if (compRaw && compensatedHours == null) {
+      throw new Error("Las horas del franco compensatorio no son válidas.");
+    }
 
     const lateRaw = formString(formData, "lateMinutes").trim();
     const lateMinutes = lateRaw ? parseNonNegativeInt(lateRaw) : 0;
-    if (lateMinutes == null) throw new Error("Los minutos de llegada tarde deben ser un entero ≥ 0.");
+    if (lateMinutes == null) {
+      throw new Error("Los minutos de llegada tarde deben ser un entero ≥ 0.");
+    }
 
     const fractionRaw = formString(formData, "holidayFraction").trim();
     const holidayFraction = fractionRaw ? parseArAmount(fractionRaw) : "1";
-    if (holidayFraction == null) throw new Error("La fracción de feriado no es válida.");
+    if (holidayFraction == null) {
+      throw new Error("La fracción de feriado no es válida.");
+    }
 
     const rowBranchId =
       ctx.role === "branch_manager"
@@ -90,10 +113,16 @@ export async function upsertAttendanceAction(
         : formString(formData, "rowBranchId") || targetBranchId;
     if (!rowBranchId) throw new Error("No se indicó la sucursal del registro.");
 
-    const existing = await prisma.scheduleAttendance.findUnique({
-      where: { employeeId_date: { employeeId, date } },
-      select: { branchId: true, attachmentPath: true },
-    });
+    const [existing, planned] = await Promise.all([
+      prisma.scheduleAttendance.findUnique({
+        where: { employeeId_date: { employeeId, date } },
+        select: { branchId: true, attachmentPath: true },
+      }),
+      prisma.plannedShift.findUnique({
+        where: { employeeId_date: { employeeId, date } },
+        select: { branchId: true },
+      }),
+    ]);
 
     if (ctx.role === "branch_manager") {
       const emp = await prisma.employee.findUnique({
@@ -102,9 +131,13 @@ export async function upsertAttendanceAction(
       });
       if (!emp) throw new Error("El empleado seleccionado no existe.");
       const allowed =
-        emp.branchId === ctx.branchId || existing?.branchId === ctx.branchId;
+        emp.branchId === ctx.branchId ||
+        existing?.branchId === ctx.branchId ||
+        planned?.branchId === ctx.branchId;
       if (!allowed) {
-        throw new Error("Solo podés cargar asistencia para empleados de tu sucursal.");
+        throw new Error(
+          "Solo podés cargar asistencia para empleados asignados o planificados en tu sucursal.",
+        );
       }
     }
 
@@ -134,8 +167,12 @@ export async function upsertAttendanceAction(
       branchId: rowBranchId,
       date,
       shiftLabel: formString(formData, "shiftLabel").trim() || null,
+      startTime: formString(formData, "startTime").trim() || null,
+      endTime: formString(formData, "endTime").trim() || null,
       status,
       hoursWorked,
+      bankedHours,
+      compensatedHours,
       lateMinutes,
       isHoliday: formData.get("isHoliday") === "on",
       holidayFraction,
@@ -182,7 +219,10 @@ export async function deleteAttendanceAction(id: string, formData: FormData) {
   redirect(`${gridUrl(targetBranchId, weekStart)}&saved=Registro+eliminado`);
 }
 
-export async function markNormalDayAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+export async function markNormalDayAction(
+  _prev: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
   const { branchId: formBranchId, weekStart } = contextFrom(formData);
   let targetBranchId = formBranchId;
   let result: MarkNormalResult;
@@ -200,10 +240,15 @@ export async function markNormalDayAction(_prev: ActionState, formData: FormData
     return errorState(e);
   }
   revalidatePath("/attendance");
-  redirect(`${gridUrl(targetBranchId, weekStart)}&saved=${encodeURIComponent(`Asistencia normal: ${summarize(result)}`)}`);
+  redirect(
+    `${gridUrl(targetBranchId, weekStart)}&saved=${encodeURIComponent(`Día confirmado según plan: ${summarize(result)}`)}`,
+  );
 }
 
-export async function markNormalWeekAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+export async function markNormalWeekAction(
+  _prev: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
   const { branchId: formBranchId, weekStart } = contextFrom(formData);
   let targetBranchId = formBranchId;
   let result: MarkNormalResult;
@@ -219,5 +264,7 @@ export async function markNormalWeekAction(_prev: ActionState, formData: FormDat
     return errorState(e);
   }
   revalidatePath("/attendance");
-  redirect(`${gridUrl(targetBranchId, weekStart)}&saved=${encodeURIComponent(`Semana normal cargada: ${summarize(result)}`)}`);
+  redirect(
+    `${gridUrl(targetBranchId, weekStart)}&saved=${encodeURIComponent(`Semana confirmada según plan: ${summarize(result)}`)}`,
+  );
 }

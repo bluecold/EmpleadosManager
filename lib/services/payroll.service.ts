@@ -1,23 +1,32 @@
+import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
-import { prisma } from "@/lib/prisma";
-import { getSettings } from "@/lib/services/settings.service";
-import { sumMoneyStrings } from "@/lib/money";
-import { inclusiveDays } from "@/lib/dates";
-import { cachedQuery, invalidateCache } from "@/lib/server-cache";
+
 import { calculatePayroll, type EmployeePayrollInput } from "@/domain/payroll";
+import {
+  allocatePayrollBranchShares,
+  buildMonFriWeeklyPattern,
+  resolveDayFromSchedule,
+  resolveEffectiveSchedule,
+  resolvePayableAttendanceHours,
+  type BranchHoursBucket,
+} from "@/domain/schedules";
 import { vacationDaysInPeriod } from "@/domain/vacation";
+import { isEmployedOn } from "@/domain/week";
+import { inclusiveDays } from "@/lib/dates";
+import { sumMoneyStrings } from "@/lib/money";
+import { prisma } from "@/lib/prisma";
+import { cachedQuery, invalidateCache } from "@/lib/server-cache";
+import { getSettings } from "@/lib/services/settings.service";
 
 const DEC0 = "0.00";
 
 export function periodRange(month: number, year: number) {
   const start = new Date(Date.UTC(year, month - 1, 1));
-  const end = new Date(Date.UTC(year, month, 0)); // último día del mes
+  const end = new Date(Date.UTC(year, month, 0));
   return { start, end };
 }
 
 export function semesterRange(month: number, year: number) {
-  // SAC en junio o julio → primer semestre (ene–jun); en diciembre → segundo semestre (jul–dic).
-  // Para otros meses configurados: meses 1–7 → ene–jun, meses 8–12 → jul–dic.
   const firstHalf = month <= 7;
   const start = firstHalf
     ? new Date(Date.UTC(year, 0, 1))
@@ -35,12 +44,12 @@ function employedOverlapDays(
   rangeEnd: Date,
 ): number {
   const start = hireDate > rangeStart ? hireDate : rangeStart;
-  const end = terminationDate && terminationDate < rangeEnd ? terminationDate : rangeEnd;
+  const end =
+    terminationDate && terminationDate < rangeEnd ? terminationDate : rangeEnd;
   if (end < start) return 0;
   return inclusiveDays(start, end);
 }
 
-/** Haberes de un ítem según la definición de "mejor remuneración" (sin descuentos ni SAC). */
 function grossOfItem(item: {
   baseAmount: Prisma.Decimal;
   hoursAmount: Prisma.Decimal;
@@ -86,7 +95,13 @@ export async function listPayrolls() {
         const pending = sumMoneyStrings([net, `-${paid}`]);
         const { items, ...rest } = p;
         void items;
-        return { ...rest, employeeCount: p._count.items, netTotal: net, paidTotal: paid, pendingTotal: pending };
+        return {
+          ...rest,
+          employeeCount: p._count.items,
+          netTotal: net,
+          paidTotal: paid,
+          pendingTotal: pending,
+        };
       });
     },
     60_000,
@@ -105,6 +120,7 @@ export async function getPayrollById(id: string) {
             include: {
               employee: { include: { branch: { select: { id: true, name: true } } } },
               payments: { orderBy: { createdAt: "desc" } },
+              branchShares: { orderBy: { netAmount: "desc" } },
             },
             orderBy: { employee: { fullName: "asc" } },
           },
@@ -122,18 +138,12 @@ export async function getPayrollByPeriod(month: number, year: number) {
   return payroll;
 }
 
-/**
- * Genera (o recalcula) la pre-liquidación de un período.
- * - Solo borradores: si el período está cerrado, lanza error.
- * - Al recalcular conserva ajuste manual, nota y override de SAC de cada empleado.
- * - La mejor remuneración del SAC sale de las liquidaciones CERRADAS del semestre;
- *   si no hay, se usa el override cargado a mano.
- */
 export async function generatePayroll(month: number, year: number) {
   const settings = await getSettings();
   const { start: periodStart, end: periodEnd } = periodRange(month, year);
   const sacDue = settings.sacMonths.includes(month);
   const semester = semesterRange(month, year);
+  const daysInPeriod = periodEnd.getUTCDate();
 
   const result = await prisma.$transaction(async (tx) => {
     let payroll = await tx.payroll.findUnique({
@@ -148,7 +158,6 @@ export async function generatePayroll(month: number, year: number) {
       });
     }
 
-    // Ajustes manuales existentes (se conservan al recalcular)
     const existingItems = await tx.payrollItem.findMany({
       where: { payrollId: payroll.id },
       select: {
@@ -167,7 +176,16 @@ export async function generatePayroll(month: number, year: number) {
         hireDate: { lte: periodEnd },
         OR: [{ terminationDate: null }, { terminationDate: { gte: periodStart } }],
       },
-      include: { branch: { select: { id: true, name: true } } },
+      include: {
+        branch: {
+          select: {
+            id: true,
+            name: true,
+            shiftTemplates: true,
+          },
+        },
+        workSchedules: { orderBy: { effectiveFrom: "desc" } },
+      },
       orderBy: { fullName: "asc" },
     });
     const employeeIds = employees.map((e) => e.id);
@@ -178,6 +196,7 @@ export async function generatePayroll(month: number, year: number) {
           employeeId: { in: employeeIds },
           date: { gte: periodStart, lte: periodEnd },
         },
+        include: { branch: { select: { id: true, name: true } } },
         orderBy: { date: "asc" },
       }),
       tx.vacationRecord.findMany({
@@ -213,15 +232,19 @@ export async function generatePayroll(month: number, year: number) {
             },
             select: {
               employeeId: true,
-              baseAmount: true, hoursAmount: true, holidaysAmount: true,
-              attendanceBonus: true, performanceBonus: true, otherAdditions: true,
-              vacationPlus: true, manualAdjustmentAmount: true,
+              baseAmount: true,
+              hoursAmount: true,
+              holidaysAmount: true,
+              attendanceBonus: true,
+              performanceBonus: true,
+              otherAdditions: true,
+              vacationPlus: true,
+              manualAdjustmentAmount: true,
             },
           })
         : Promise.resolve([]),
     ]);
 
-    // Multiplicador por fecha: el mayor entre los feriados de ese día.
     const holidayMultiplierByISO = new Map<string, string>();
     for (const h of holidays) {
       const key = h.date.toISOString().slice(0, 10);
@@ -236,48 +259,169 @@ export async function generatePayroll(month: number, year: number) {
       for (const item of priorItems) {
         const gross = grossOfItem(item);
         const prev = bestByEmployee.get(item.employeeId);
-        if (!prev || Number(gross) > Number(prev)) bestByEmployee.set(item.employeeId, gross);
+        if (!prev || Number(gross) > Number(prev)) {
+          bestByEmployee.set(item.employeeId, gross);
+        }
       }
     }
 
     const rowsToCreate: Prisma.PayrollItemCreateManyInput[] = [];
+    const sharesToCreate: Prisma.PayrollItemBranchShareCreateManyInput[] = [];
+
     for (const emp of employees) {
       const empAtt = attendances.filter((a) => a.employeeId === emp.id);
       const worked = empAtt.filter((a) => a.status === "worked");
+      const compOff = empAtt.filter((a) => a.status === "compensatory_off");
+      const attDatesSet = new Set(empAtt.map((a) => a.date.toISOString().slice(0, 10)));
 
       let commonHours = DEC0;
       const holidayEntries: { quantity: string; multiplier: string }[] = [];
+      const branchBuckets: BranchHoursBucket[] = [];
+
+      // 1) Días trabajados (descontando horas enviadas al banco compensatorio)
       for (const a of worked) {
         const iso = a.date.toISOString().slice(0, 10);
         const isHoliday = a.isHoliday || holidayMultiplierByISO.has(iso);
         const multiplier = holidayMultiplierByISO.get(iso) ?? "2";
+
         if (emp.payType === "hourly") {
-          const hrs = a.hoursWorked?.toString() ?? DEC0;
-          if (isHoliday) holidayEntries.push({ quantity: hrs, multiplier });
-          else commonHours = sumMoneyStrings([commonHours, hrs]);
-        } else if (isHoliday) {
-          holidayEntries.push({
-            quantity: a.holidayFraction.toString(),
-            multiplier,
+          const { payableHours } = resolvePayableAttendanceHours({
+            status: "worked",
+            hoursWorked: a.hoursWorked,
+            bankedHours: a.bankedHours,
+            compensatedHours: a.compensatedHours,
           });
+          if (Number(payableHours) > 0) {
+            if (isHoliday) {
+              holidayEntries.push({ quantity: payableHours, multiplier });
+            } else {
+              commonHours = sumMoneyStrings([commonHours, payableHours]);
+            }
+            branchBuckets.push({
+              branchId: a.branch.id,
+              branchName: a.branch.name,
+              hours: payableHours,
+            });
+          }
+        } else {
+          if (isHoliday) {
+            holidayEntries.push({
+              quantity: a.holidayFraction.toString(),
+              multiplier,
+            });
+          }
+          const refHours =
+            a.hoursWorked?.toString() ?? emp.defaultHours?.toString() ?? "7.00";
+          branchBuckets.push({
+            branchId: a.branch.id,
+            branchName: a.branch.name,
+            hours: refHours,
+          });
+        }
+      }
+
+      // 2) Francos compensatorios tomados: se liquidan como horas normales pagas
+      for (const c of compOff) {
+        const { payableHours } = resolvePayableAttendanceHours({
+          status: "compensatory_off",
+          hoursWorked: null,
+          bankedHours: c.bankedHours,
+          compensatedHours: c.compensatedHours,
+        });
+        if (emp.payType === "hourly" && Number(payableHours) > 0) {
+          commonHours = sumMoneyStrings([commonHours, payableHours]);
+          branchBuckets.push({
+            branchId: c.branch.id,
+            branchName: c.branch.name,
+            hours: payableHours,
+          });
+        }
+      }
+
+      // 3) Vacaciones del empleado en el período
+      const empVacations = vacations.filter((v) => v.employeeId === emp.id);
+      const vacationDays = empVacations.reduce(
+        (sum, v) =>
+          sum + vacationDaysInPeriod(v.startDate, v.endDate, periodStart, periodEnd),
+        0,
+      );
+
+      // Para personal por hora en vacaciones: acredita las horas de sus días laborables de vacaciones según su régimen vigente
+      if (emp.payType === "hourly" && vacationDays > 0) {
+        const fallbackHours =
+          emp.defaultHours?.toString() ??
+          (emp.role === "administrativo" ? "6.00" : "7.00");
+        for (let dayNum = 1; dayNum <= daysInPeriod; dayNum++) {
+          const dayDate = new Date(Date.UTC(year, month - 1, dayNum));
+          if (!isEmployedOn(emp, dayDate)) continue;
+          const iso = dayDate.toISOString().slice(0, 10);
+          if (attDatesSet.has(iso)) continue;
+          const inVac = empVacations.some(
+            (v) => dayDate >= v.startDate && dayDate <= v.endDate,
+          );
+          if (!inVac) continue;
+
+          const eff = resolveEffectiveSchedule(emp.workSchedules, dayDate);
+          const resolved = eff
+            ? resolveDayFromSchedule(eff, dayDate, emp.branch.shiftTemplates)
+            : emp.role === "administrativo"
+              ? resolveDayFromSchedule(
+                  {
+                    effectiveFrom: emp.hireDate,
+                    kind: "fixed_weekly",
+                    dailyHours: fallbackHours,
+                    shiftLabel: null,
+                    startTime: "09:00",
+                    endTime: null,
+                    restWeekday: 0,
+                    weeklyPattern: buildMonFriWeeklyPattern(fallbackHours),
+                  },
+                  dayDate,
+                  emp.branch.shiftTemplates,
+                )
+              : resolveDayFromSchedule(
+                  {
+                    effectiveFrom: emp.hireDate,
+                    kind: "rotating_6x1",
+                    dailyHours: fallbackHours,
+                    shiftLabel: null,
+                    startTime: null,
+                    endTime: null,
+                    restWeekday: 0,
+                    weeklyPattern: null,
+                  },
+                  dayDate,
+                  emp.branch.shiftTemplates,
+                );
+
+          if (resolved.status === "work" && Number(resolved.plannedHours) > 0) {
+            commonHours = sumMoneyStrings([commonHours, resolved.plannedHours]);
+            branchBuckets.push({
+              branchId: emp.branch.id,
+              branchName: emp.branch.name,
+              hours: resolved.plannedHours,
+            });
+          }
         }
       }
 
       const empAdvances = advances.filter((x) => x.employeeId === emp.id);
       const sumByType = (types: string[]) =>
         sumMoneyStrings(
-          empAdvances.filter((x) => types.includes(x.type)).map((x) => x.amount.toString()),
+          empAdvances
+            .filter((x) => types.includes(x.type))
+            .map((x) => x.amount.toString()),
         );
 
-      const vacationDays = vacations
-        .filter((v) => v.employeeId === emp.id)
-        .reduce(
-          (sum, v) => sum + vacationDaysInPeriod(v.startDate, v.endDate, periodStart, periodEnd),
-          0,
-        );
-
-      const employedDays = employedOverlapDays(emp.hireDate, emp.terminationDate, periodStart, periodEnd);
-      const isFull = emp.hireDate <= periodStart && (!emp.terminationDate || emp.terminationDate >= periodEnd);
+      const employedDays = employedOverlapDays(
+        emp.hireDate,
+        emp.terminationDate,
+        periodStart,
+        periodEnd,
+      );
+      const isFull =
+        emp.hireDate <= periodStart &&
+        (!emp.terminationDate || emp.terminationDate >= periodEnd);
 
       const kept = preserved.get(emp.id);
       const override = kept?.sacBestRemunerationOverride?.toString() ?? null;
@@ -288,10 +432,12 @@ export async function generatePayroll(month: number, year: number) {
         baseRate: emp.baseRate.toString(),
         employedDaysInPeriod: employedDays,
         isFullPeriodEmployed: isFull,
-        workedRecordDays: worked.length,
+        workedRecordDays: worked.length + compOff.length,
         commonHours,
         holidayEntries,
-        unjustifiedAbsences: empAtt.filter((a) => a.status === "absent_unjustified").length,
+        unjustifiedAbsences: empAtt.filter(
+          (a) => a.status === "absent_unjustified",
+        ).length,
         lateArrivals: worked.filter((a) => a.lateMinutes > 0).length,
         vacationDays,
         performanceBonus: sumByType(["performance_bonus"]),
@@ -322,7 +468,9 @@ export async function generatePayroll(month: number, year: number) {
         engineInput,
       );
 
+      const itemId = randomUUID();
       rowsToCreate.push({
+        id: itemId,
         payrollId: payroll.id,
         employeeId: emp.id,
         branchId: emp.branch.id,
@@ -352,10 +500,55 @@ export async function generatePayroll(month: number, year: number) {
         manualAdjustmentNotes: kept?.manualAdjustmentNotes ?? null,
         netTotal: calc.netTotal,
       });
+
+      const itemHaberes = sumMoneyStrings([
+        calc.baseAmount,
+        calc.hoursAmount,
+        calc.holidaysAmount,
+        calc.attendanceBonus,
+        calc.performanceBonus,
+        calc.otherAdditions,
+        calc.vacationPlus,
+        calc.sacAmount,
+      ]);
+      const itemDescuentos = sumMoneyStrings([
+        calc.absencesDeduction,
+        calc.advancesDeduction,
+        calc.otherDeductions,
+      ]);
+
+      const allocated = allocatePayrollBranchShares({
+        buckets: branchBuckets,
+        fallbackBranch: {
+          branchId: emp.branch.id,
+          branchName: emp.branch.name,
+        },
+        haberes: itemHaberes,
+        descuentos: itemDescuentos,
+        manualAdjustment: calc.manualAdjustmentAmount,
+        netTotal: calc.netTotal,
+      });
+
+      for (const s of allocated) {
+        sharesToCreate.push({
+          payrollItemId: itemId,
+          branchId: s.branchId,
+          branchName: s.branchName,
+          hoursWorked: s.hoursWorked,
+          shareRatio: s.shareRatio,
+          haberesAmount: s.haberesAmount,
+          descuentosAmount: s.descuentosAmount,
+          manualAdjustment: s.manualAdjustment,
+          netAmount: s.netAmount,
+        });
+      }
     }
 
     if (rowsToCreate.length > 0) {
       await tx.payrollItem.createMany({ data: rowsToCreate });
+    }
+    if (sharesToCreate.length > 0) {
+      await tx.payrollItemBranchShare.createMany({ data: sharesToCreate });
     }
 
     return { payroll, itemCount: rowsToCreate.length };
@@ -364,10 +557,6 @@ export async function generatePayroll(month: number, year: number) {
   return result;
 }
 
-/**
- * Actualiza ajuste manual / nota / override de SAC de un ítem en borrador y
- * recalcula el período completo (conservando los demás ajustes).
- */
 export async function updateDraftItemAdjustment(
   payrollId: string,
   itemId: string,
@@ -383,13 +572,14 @@ export async function updateDraftItemAdjustment(
     throw new Error("La liquidación está cerrada: solo se pueden registrar pagos.");
   }
   const item = await prisma.payrollItem.findUnique({ where: { id: itemId } });
-  if (!item || item.payrollId !== payrollId) throw new Error("El ítem no existe en esta liquidación.");
+  if (!item || item.payrollId !== payrollId) {
+    throw new Error("El ítem no existe en esta liquidación.");
+  }
 
   await prisma.payrollItem.update({ where: { id: itemId }, data: patch });
   return generatePayroll(payroll.periodMonth, payroll.periodYear);
 }
 
-/** Cierra el período: congela los cálculos; solo quedan editables los pagos. */
 export async function closePayroll(payrollId: string) {
   const payroll = await prisma.payroll.findUnique({ where: { id: payrollId } });
   if (!payroll) throw new Error("La liquidación no existe.");
@@ -422,13 +612,16 @@ async function assertClosedItem(payrollId: string, itemId: string) {
   }
   const item = await prisma.payrollItem.findUnique({
     where: { id: itemId },
-    include: { employee: { select: { preferredPaymentMethod: true, fullName: true } } },
+    include: {
+      employee: { select: { preferredPaymentMethod: true, fullName: true } },
+    },
   });
-  if (!item || item.payrollId !== payrollId) throw new Error("El ítem no existe en esta liquidación.");
+  if (!item || item.payrollId !== payrollId) {
+    throw new Error("El ítem no existe en esta liquidación.");
+  }
   return item;
 }
 
-/** Registra un pago parcial/total (montos adicionales en efectivo y/o transferencia) con auditoría. */
 export async function registerPayment(
   payrollId: string,
   itemId: string,
@@ -438,18 +631,29 @@ export async function registerPayment(
   const item = await assertClosedItem(payrollId, itemId);
   const cashDelta = Number(delta.cash);
   const transferDelta = Number(delta.transfer);
-  if (!Number.isFinite(cashDelta) || cashDelta < 0 || !Number.isFinite(transferDelta) || transferDelta < 0) {
+  if (
+    !Number.isFinite(cashDelta) ||
+    cashDelta < 0 ||
+    !Number.isFinite(transferDelta) ||
+    transferDelta < 0
+  ) {
     throw new Error("Los montos a pagar no pueden ser negativos.");
   }
   if (cashDelta === 0 && transferDelta === 0) {
     throw new Error("Indicá un monto mayor a 0 en efectivo o transferencia.");
   }
   const newCash = sumMoneyStrings([item.paidCash.toString(), delta.cash]);
-  const newTransfer = sumMoneyStrings([item.paidTransfer.toString(), delta.transfer]);
+  const newTransfer = sumMoneyStrings([
+    item.paidTransfer.toString(),
+    delta.transfer,
+  ]);
   const paidTotal = Number(sumMoneyStrings([newCash, newTransfer]));
   const net = Number(item.netTotal.toString());
   if (net > 0 && paidTotal > net) {
-    const remaining = sumMoneyStrings([item.netTotal.toString(), `-${sumMoneyStrings([item.paidCash.toString(), item.paidTransfer.toString()])}`]);
+    const remaining = sumMoneyStrings([
+      item.netTotal.toString(),
+      `-${sumMoneyStrings([item.paidCash.toString(), item.paidTransfer.toString()])}`,
+    ]);
     throw new Error(`El pago supera el neto a cobrar. Restan ${remaining} ARS.`);
   }
   const result = await prisma.$transaction(async (tx) => {
@@ -458,7 +662,11 @@ export async function registerPayment(
       data: {
         paidCash: newCash,
         paidTransfer: newTransfer,
-        paymentStatus: paymentStatusFor(item.netTotal.toString(), newCash, newTransfer),
+        paymentStatus: paymentStatusFor(
+          item.netTotal.toString(),
+          newCash,
+          newTransfer,
+        ),
       },
     });
     await tx.payrollPayment.create({
@@ -475,10 +683,6 @@ export async function registerPayment(
   return result;
 }
 
-/**
- * Anula o corrige un pago ya registrado (movimiento negativo auditado en PayrollPayment).
- * Valida que el saldo por canal nunca quede negativo y recalcula paymentStatus.
- */
 export async function reversePayment(
   payrollId: string,
   itemId: string,
@@ -492,15 +696,25 @@ export async function reversePayment(
   }
   const cashDelta = Number(delta.cash);
   const transferDelta = Number(delta.transfer);
-  if (!Number.isFinite(cashDelta) || cashDelta < 0 || !Number.isFinite(transferDelta) || transferDelta < 0) {
+  if (
+    !Number.isFinite(cashDelta) ||
+    cashDelta < 0 ||
+    !Number.isFinite(transferDelta) ||
+    transferDelta < 0
+  ) {
     throw new Error("Los montos a anular deben ser positivos (ej. 50.000,00).");
   }
   if (cashDelta === 0 && transferDelta === 0) {
-    throw new Error("Indicá un monto mayor a 0 para anular en efectivo o transferencia.");
+    throw new Error(
+      "Indicá un monto mayor a 0 para anular en efectivo o transferencia.",
+    );
   }
 
   const newCash = sumMoneyStrings([item.paidCash.toString(), `-${delta.cash}`]);
-  const newTransfer = sumMoneyStrings([item.paidTransfer.toString(), `-${delta.transfer}`]);
+  const newTransfer = sumMoneyStrings([
+    item.paidTransfer.toString(),
+    `-${delta.transfer}`,
+  ]);
   if (Number(newCash) < 0) {
     throw new Error(
       `No podés anular más efectivo del pagado (${item.paidCash.toString()} ARS).`,
@@ -518,7 +732,11 @@ export async function reversePayment(
       data: {
         paidCash: newCash,
         paidTransfer: newTransfer,
-        paymentStatus: paymentStatusFor(item.netTotal.toString(), newCash, newTransfer),
+        paymentStatus: paymentStatusFor(
+          item.netTotal.toString(),
+          newCash,
+          newTransfer,
+        ),
       },
     });
     await tx.payrollPayment.create({
@@ -535,7 +753,6 @@ export async function reversePayment(
   return result;
 }
 
-/** Anula todos los pagos registrados en el ítem y lo devuelve a estado pendiente. */
 export async function resetItemPayments(
   payrollId: string,
   itemId: string,
@@ -555,11 +772,6 @@ export async function resetItemPayments(
   );
 }
 
-/**
- * Marca el sueldo como pagado completo según la preferencia del empleado:
- * efectivo → todo en efectivo; transferencia → todo por transferencia;
- * mixto → hay que indicar el reparto con el formulario de pagos.
- */
 export async function markFullyPaid(payrollId: string, itemId: string) {
   const item = await assertClosedItem(payrollId, itemId);
   const alreadyPaid = sumMoneyStrings([

@@ -10,11 +10,14 @@ export interface BranchInput {
 export async function listBranches() {
   return cachedQuery(
     "branches:all",
-    ["branches", "employees", "attendance"],
+    ["branches", "employees", "attendance", "planning"],
     () =>
       prisma.branch.findMany({
         orderBy: { name: "asc" },
-        include: { _count: { select: { employees: true, attendances: true } } },
+        include: {
+          shiftTemplates: { orderBy: { startTime: "asc" } },
+          _count: { select: { employees: true, attendances: true } },
+        },
       }),
     120_000,
   );

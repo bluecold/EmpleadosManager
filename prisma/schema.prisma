@@ -57,11 +57,26 @@ enum PreferredPaymentMethod {
 enum AttendanceStatus {
   worked
   day_off
+  compensatory_off
   absent_unjustified
   absent_justified
   vacation
 
   @@map("attendance_status")
+}
+
+enum ScheduleKind {
+  fixed_weekly
+  rotating_6x1
+
+  @@map("schedule_kind")
+}
+
+enum PlannedShiftStatus {
+  work
+  day_off
+
+  @@map("planned_shift_status")
 }
 
 enum AdvanceType {
@@ -128,12 +143,34 @@ model Branch {
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")
 
-  employees   Employee[]
-  attendances ScheduleAttendance[]
-  appUsers    AppUser[]
-  payrollItems PayrollItem[]
+  employees      Employee[]
+  attendances    ScheduleAttendance[]
+  appUsers       AppUser[]
+  payrollItems   PayrollItem[]
+  shiftTemplates BranchShiftTemplate[]
+  plannedShifts  PlannedShift[]
+  branchShares   PayrollItemBranchShare[]
 
   @@map("branches")
+}
+
+/// Plantillas de franjas horarias por sucursal (admite turnos solapados y medio día).
+model BranchShiftTemplate {
+  id         String   @id @default(uuid()) @db.Uuid
+  branchId   String   @map("branch_id") @db.Uuid
+  name       String
+  startTime  String   @map("start_time")
+  endTime    String   @map("end_time")
+  hours      Decimal  @db.Decimal(5, 2)
+  /// Días aplicables: 0=Dom, 1=Lun … 6=Sáb.
+  daysOfWeek Int[]    @default([1, 2, 3, 4, 5, 6]) @map("days_of_week")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  branch Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
+
+  @@unique([branchId, name])
+  @@index([branchId])
+  @@map("branch_shift_templates")
 }
 
 /// Usuario autenticable (Supabase Auth). `supabaseUserId` = auth.users.id (se vincula al primer login si se pre-crea por email).
@@ -182,7 +219,7 @@ model Employee {
   terminationDate          DateTime?              @map("termination_date") @db.Date
   branchId                 String                 @map("branch_id") @db.Uuid
   role                     EmployeeRole           @default(vendedor)
-  payType                  PayType                @default(monthly) @map("pay_type")
+  payType                  PayType                @default(hourly) @map("pay_type")
   baseRate                 Decimal                @map("base_rate") @db.Decimal(14, 2)
   paymentAlias             String?                @map("payment_alias")
   preferredPaymentMethod   PreferredPaymentMethod @default(transfer) @map("preferred_payment_method")
@@ -194,16 +231,84 @@ model Employee {
   createdAt                DateTime               @default(now()) @map("created_at")
   updatedAt                DateTime               @updatedAt @map("updated_at")
 
-  branch         Branch              @relation(fields: [branchId], references: [id], onDelete: Restrict)
-  salaryHistory  SalaryHistory[]
-  attendances    ScheduleAttendance[]
-  vacations      VacationRecord[]
-  advances       AdvanceBonus[]
-  payrollItems   PayrollItem[]
+  branch                  Branch                   @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  salaryHistory           SalaryHistory[]
+  workSchedules           EmployeeWorkSchedule[]
+  plannedShifts           PlannedShift[]
+  attendances             ScheduleAttendance[]
+  swappedAttendances      ScheduleAttendance[]     @relation("AttendanceSwapPeer")
+  compensatoryAdjustments CompensatoryAdjustment[]
+  vacations               VacationRecord[]
+  advances                AdvanceBonus[]
+  payrollItems            PayrollItem[]
 
   @@map("employees")
   @@index([branchId])
   @@index([active])
+}
+
+/// Régimen horario del empleado con vigencia histórica (análogo a SalaryHistory).
+model EmployeeWorkSchedule {
+  id            String       @id @default(uuid()) @db.Uuid
+  employeeId    String       @map("employee_id") @db.Uuid
+  effectiveFrom DateTime     @map("effective_from") @db.Date
+  kind          ScheduleKind @default(rotating_6x1)
+  dailyHours    Decimal      @default(7.00) @map("daily_hours") @db.Decimal(5, 2)
+  shiftLabel    String?      @map("shift_label")
+  startTime     String?      @map("start_time")
+  endTime       String?      @map("end_time")
+  /// Franco semanal por defecto en 6x1 (0=Dom … 6=Sáb).
+  restWeekday   Int          @default(0) @map("rest_weekday")
+  /// Grilla semanal por día ("0".."6") para `fixed_weekly`.
+  weeklyPattern Json?        @map("weekly_pattern")
+  notes         String?
+  createdAt     DateTime     @default(now()) @map("created_at")
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@unique([employeeId, effectiveFrom])
+  @@index([employeeId, effectiveFrom])
+  @@map("employee_work_schedules")
+}
+
+/// Planificación mensual diaria (turnos, francos y coberturas entre sucursales).
+model PlannedShift {
+  id           String             @id @default(uuid()) @db.Uuid
+  employeeId   String             @map("employee_id") @db.Uuid
+  branchId     String             @map("branch_id") @db.Uuid
+  date         DateTime           @db.Date
+  status       PlannedShiftStatus @default(work)
+  shiftLabel   String?            @map("shift_label")
+  startTime    String?            @map("start_time")
+  endTime      String?            @map("end_time")
+  plannedHours Decimal            @default(0) @map("planned_hours") @db.Decimal(5, 2)
+  notes        String?
+  createdAt    DateTime           @default(now()) @map("created_at")
+  updatedAt    DateTime           @updatedAt @map("updated_at")
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  branch   Branch   @relation(fields: [branchId], references: [id], onDelete: Restrict)
+
+  @@unique([employeeId, date])
+  @@index([branchId, date])
+  @@index([date])
+  @@map("planned_shifts")
+}
+
+/// Ajustes manuales o liquidación en pesos del saldo de horas/francos a compensar.
+model CompensatoryAdjustment {
+  id         String   @id @default(uuid()) @db.Uuid
+  employeeId String   @map("employee_id") @db.Uuid
+  date       DateTime @db.Date
+  /// Positivo = acredita horas a favor; negativo = descuenta/liquida saldo.
+  hoursDelta Decimal  @map("hours_delta") @db.Decimal(6, 2)
+  reason     String
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([employeeId, date])
+  @@map("compensatory_adjustments")
 }
 
 model SalaryHistory {
@@ -224,32 +329,42 @@ model SalaryHistory {
 // ── Asistencia, turnos y vacaciones ──────────────────────────────────────────
 
 model ScheduleAttendance {
-  id              String           @id @default(uuid()) @db.Uuid
-  employeeId      String           @map("employee_id") @db.Uuid
+  id               String           @id @default(uuid()) @db.Uuid
+  employeeId       String           @map("employee_id") @db.Uuid
   /// Sucursal donde efectivamente trabajó ese día (permite cobertura en otra).
-  branchId        String           @map("branch_id") @db.Uuid
-  date            DateTime         @db.Date
-  shiftLabel      String?          @map("shift_label")
-  status          AttendanceStatus @default(worked)
-  hoursWorked     Decimal?         @map("hours_worked") @db.Decimal(6, 2)
-  lateMinutes     Int              @default(0) @map("late_minutes")
-  isHoliday       Boolean          @default(false) @map("is_holiday")
+  branchId         String           @map("branch_id") @db.Uuid
+  date             DateTime         @db.Date
+  shiftLabel       String?          @map("shift_label")
+  startTime        String?          @map("start_time")
+  endTime          String?          @map("end_time")
+  status           AttendanceStatus @default(worked)
+  hoursWorked      Decimal?         @map("hours_worked") @db.Decimal(6, 2)
+  /// Horas trabajadas este día que NO se pagan en el mes sino que van al saldo a compensar (+).
+  bankedHours      Decimal          @default(0) @map("banked_hours") @db.Decimal(5, 2)
+  /// Horas tomadas como franco compensatorio este día (descuenta saldo y suma como horas pagas).
+  compensatedHours Decimal          @default(0) @map("compensated_hours") @db.Decimal(5, 2)
+  /// Compañero con quien se intercambió el franco (trazabilidad).
+  swappedWithId    String?          @map("swapped_with_id") @db.Uuid
+  lateMinutes      Int              @default(0) @map("late_minutes")
+  isHoliday        Boolean          @default(false) @map("is_holiday")
   /// 1 = jornada completa en feriado, 0.5 = media jornada (solo mensual).
-  holidayFraction Decimal          @default(1) @map("holiday_fraction") @db.Decimal(4, 2)
-  notes           String?
+  holidayFraction  Decimal          @default(1) @map("holiday_fraction") @db.Decimal(4, 2)
+  notes            String?
   /// Adjunto privado en Supabase Storage (ej. certificado médico de falta justificada).
-  attachmentPath  String?          @map("attachment_path")
-  attachmentName  String?          @map("attachment_name")
-  createdAt       DateTime         @default(now()) @map("created_at")
-  updatedAt       DateTime         @updatedAt @map("updated_at")
+  attachmentPath   String?          @map("attachment_path")
+  attachmentName   String?          @map("attachment_name")
+  createdAt        DateTime         @default(now()) @map("created_at")
+  updatedAt        DateTime         @updatedAt @map("updated_at")
 
-  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
-  branch   Branch   @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  employee    Employee  @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  branch      Branch    @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  swappedWith Employee? @relation("AttendanceSwapPeer", fields: [swappedWithId], references: [id], onDelete: SetNull)
 
-  @@map("schedule_attendance")
   @@unique([employeeId, date])
   @@index([branchId, date])
   @@index([date])
+  @@index([swappedWithId])
+  @@map("schedule_attendance")
 }
 
 model VacationRecord {
@@ -348,15 +463,38 @@ model PayrollItem {
   createdAt       DateTime      @default(now()) @map("created_at")
   updatedAt       DateTime      @updatedAt @map("updated_at")
 
-  payroll  Payroll          @relation(fields: [payrollId], references: [id], onDelete: Cascade)
-  employee Employee         @relation(fields: [employeeId], references: [id], onDelete: Restrict)
-  branch   Branch?          @relation(fields: [branchId], references: [id], onDelete: SetNull)
-  payments PayrollPayment[]
+  payroll      Payroll                  @relation(fields: [payrollId], references: [id], onDelete: Cascade)
+  employee     Employee                 @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  branch       Branch?                  @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  payments     PayrollPayment[]
+  branchShares PayrollItemBranchShare[]
 
-  @@map("payroll_items")
   @@unique([payrollId, employeeId])
   @@index([employeeId])
   @@index([branchId])
+  @@map("payroll_items")
+}
+
+/// Snapshot del reparto proporcional del costo laboral por sucursal según horas trabajadas.
+model PayrollItemBranchShare {
+  id               String   @id @default(uuid()) @db.Uuid
+  payrollItemId    String   @map("payroll_item_id") @db.Uuid
+  branchId         String?  @map("branch_id") @db.Uuid
+  branchName       String   @map("branch_name")
+  hoursWorked      Decimal  @default(0) @map("hours_worked") @db.Decimal(8, 2)
+  shareRatio       Decimal  @default(1) @map("share_ratio") @db.Decimal(7, 6)
+  haberesAmount    Decimal  @default(0) @map("haberes_amount") @db.Decimal(14, 2)
+  descuentosAmount Decimal  @default(0) @map("descuentos_amount") @db.Decimal(14, 2)
+  manualAdjustment Decimal  @default(0) @map("manual_adjustment") @db.Decimal(14, 2)
+  netAmount        Decimal  @default(0) @map("net_amount") @db.Decimal(14, 2)
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  payrollItem PayrollItem @relation(fields: [payrollItemId], references: [id], onDelete: Cascade)
+  branch      Branch?     @relation(fields: [branchId], references: [id], onDelete: SetNull)
+
+  @@index([payrollItemId])
+  @@index([branchId])
+  @@map("payroll_item_branch_shares")
 }
 
 /// Movimientos auditados de pago y anulación sobre un ítem de liquidación cerrada.

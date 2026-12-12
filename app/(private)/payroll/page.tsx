@@ -64,13 +64,13 @@ export default async function PayrollIndexPage({
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader>
+      <Card className="overflow-hidden">
+        <CardHeader className="border-b border-border/70 pb-4">
           <CardTitle className="text-base">Historial de liquidaciones</CardTitle>
         </CardHeader>
-        <CardContent>
+        <CardContent className="p-0">
           {payrolls.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
+            <p className="p-6 text-sm text-muted-foreground">
               Todavía no hay liquidaciones generadas. Creá la primera con el formulario de arriba.
             </p>
           ) : (
@@ -90,27 +90,44 @@ export default async function PayrollIndexPage({
                 {payrolls.map((p) => (
                   <TableRow key={p.id}>
                     <TableCell className="font-medium">
-                      {periodLabel(p.periodMonth, p.periodYear)}
+                      <Link
+                        href={`/payroll/${p.id}`}
+                        className="hover:text-primary hover:underline"
+                      >
+                        {periodLabel(p.periodMonth, p.periodYear)}
+                      </Link>
                     </TableCell>
                     <TableCell>
                       {p.status === "closed" ? (
                         <Badge variant="success">
-                          <Lock className="mr-1 size-3" /> Cerrada
+                          <Lock className="size-3" aria-hidden="true" /> Cerrada
                         </Badge>
                       ) : (
                         <Badge variant="warning">
-                          <PenLine className="mr-1 size-3" /> Borrador
+                          <PenLine className="size-3" aria-hidden="true" /> Borrador
                         </Badge>
                       )}
                     </TableCell>
-                    <TableCell className="tabular-nums">{p.employeeCount}</TableCell>
-                    <TableCell className="text-right font-medium tabular-nums">{formatARS(p.netTotal)}</TableCell>
-                    <TableCell className="text-right tabular-nums">{formatARS(p.paidTotal)}</TableCell>
-                    <TableCell className="text-right tabular-nums">{formatARS(p.pendingTotal)}</TableCell>
+                    <TableCell className="font-mono">{p.employeeCount}</TableCell>
+                    <TableCell className="text-right font-mono font-semibold">
+                      {formatARS(p.netTotal)}
+                    </TableCell>
+                    <TableCell className="text-right font-mono text-emerald-700">
+                      {formatARS(p.paidTotal)}
+                    </TableCell>
+                    <TableCell
+                      className={`text-right font-mono ${
+                        Number(p.pendingTotal) > 0
+                          ? "font-medium text-red-700"
+                          : "text-muted-foreground"
+                      }`}
+                    >
+                      {formatARS(p.pendingTotal)}
+                    </TableCell>
                     <TableCell className="text-right">
                       <Button variant="outline" size="sm" asChild>
                         <Link href={`/payroll/${p.id}`}>
-                          <Eye className="size-4" /> Ver
+                          <Eye className="size-4" aria-hidden="true" /> Abrir
                         </Link>
                       </Button>
                     </TableCell>

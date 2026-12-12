@@ -49,7 +49,7 @@ export function EmployeeForm({
     ? updateEmployeeAction.bind(null, initial.id)
     : createEmployeeAction;
   const [state, formAction, pending] = useActionState(action, null);
-  const [payType, setPayType] = useState(initial?.payType ?? "monthly");
+  const [payType, setPayType] = useState(initial?.payType ?? "hourly");
 
   return (
     <form action={formAction} className="space-y-6">
