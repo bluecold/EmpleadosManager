@@ -9,7 +9,7 @@ Sistema web moderno de **gestión de personal, planificación mensual de turnos,
 ![Tailwind CSS v4](https://img.shields.io/badge/Tailwind_CSS-v4-0F172A?style=flat-square&logo=tailwindcss)
 ![Prisma](https://img.shields.io/badge/Prisma-6.19-0D6E5B?style=flat-square&logo=prisma)
 ![Supabase](https://img.shields.io/badge/Supabase-Postgres_%2B_Auth_%2B_Storage-0F172A?style=flat-square&logo=supabase)
-![Vitest](https://img.shields.io/badge/Vitest-70_tests-0D6E5B?style=flat-square&logo=vitest)
+![Vitest](https://img.shields.io/badge/Vitest-75_tests-0D6E5B?style=flat-square&logo=vitest)
 
 ---
 
@@ -26,7 +26,8 @@ Sistema web moderno de **gestión de personal, planificación mensual de turnos,
 - **Banco de horas y francos compensatorios:** ante horas adicionales o trabajo en día franco, permite elegir entre pagarlas a valor normal (`1×`) o guardarlas en el saldo a favor del empleado para tomarlas luego como **Franco compensatorio** (o liquidarlas en pesos desde el legajo).
 - **Certificados adjuntos privados:** subida y descarga protegida de certificados médicos (PDF/imagen hasta 5 MB) en Supabase Storage.
 
-### Legajos, liquidación interna y tesorería
+### Legajos, desempeño, liquidación interna y tesorería
+- **Bono de desempeño para vendedores (`/performance`):** fórmula transparente expresada como `%` del sueldo por horas del mes que combina **Ventas de Sucursal** (ponderado por horas en cada local), **Ventas Individuales normalizadas por hora** (equitativo entre turnos de 4 hs y 7 hs) y **Ejecución Operativa + Puntualidad automática**, con envío en 1 clic a liquidación sin duplicados.
 - **Legajos completos:** historial salarial (`SalaryHistory`), régimen horario histórico, saldo compensatorio, botón de WhatsApp directo y copiado de Alias/CBU en 1 clic.
 - **Motor de liquidación exacto (`BigInt` en centavos):** horas comunes, francos compensatorios, horas de vacaciones según régimen vigente, feriados con multiplicador por fecha, presentismo configurable, SAC semestral, adelantos/bonos y ajustes manuales.
 - **Imputación proporcional por sucursal:** cuando un vendedor cubre horas en más de un local, recibe un único recibo pero su costo laboral se reparte proporcionalmente al centavo entre cada sucursal en Dashboard, Reportes y Excel.
@@ -40,7 +41,7 @@ Sistema web moderno de **gestión de personal, planificación mensual de turnos,
 - **Frontend y Backend:** Next.js 15 (App Router, Server Components, Server Actions, Turbopack), React 19, TypeScript 5.9.
 - **Diseño y UI:** Tailwind CSS v4, tipografías `Plus Jakarta Sans` y `JetBrains Mono` (`tabular-nums`), paleta *Deep Jade & Obsidian Slate*, modales accesibles y notificaciones toast.
 - **Base de datos y Auth:** PostgreSQL en Supabase vía Prisma ORM (`relationJoins` + caché en servidor con invalidación por tags), Supabase Auth (`getClaims()` local) y Supabase Storage privado.
-- **Documentos y Testing:** `@react-pdf/renderer`, `exceljs` y Vitest (`70` tests unitarios en `12` suites).
+- **Documentos y Testing:** `@react-pdf/renderer`, `exceljs` y Vitest (`75` tests unitarios en `13` suites).
 
 ---
 
@@ -105,6 +106,7 @@ app/
     attendance/              Grilla semanal Plan vs. Real, trueque de francos y /record
     vacations/               Vacaciones y referencia LCT por antigüedad
     advances/                Adelantos, bonos y conceptos variables del mes
+    performance/             Bono de desempeño de vendedores (ventas sucursal + individuales + operativo)
     payroll/                 Pre-liquidación, cierre inmutable, pagos/anulaciones y recibo PDF
     reports/                 Costo por sucursal, caja, pendientes y comparativa histórica
     employees/               Legajos, régimen horario histórico, banco compensatorio y aumentos
@@ -115,7 +117,7 @@ app/
   api/                       Descarga protegida de PDF, CSV/XLSX y adjuntos privados
 actions/                     Server Actions tipadas con RBAC y PRG
 components/                  UI base, formularios, modales, navegación y plantilla PDF
-domain/                      Motor puro testeable (payroll, schedules, vacation, week, ar-holidays)
+domain/                      Motor puro testeable (payroll, schedules, performance, vacation, week, ar-holidays)
 lib/                         Servicios de negocio, Prisma, caché, Supabase y formatos es-AR
 prisma/                      Esquema relacional completo y seed idempotente
 ```

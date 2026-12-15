@@ -14,6 +14,7 @@ import {
   Settings2,
   ShieldCheck,
   Store,
+  Trophy,
   Users,
   X,
 } from "lucide-react";
@@ -49,6 +50,7 @@ export const NAV_SECTIONS: NavSection[] = [
   {
     title: "Cierre mensual",
     items: [
+      { label: "Desempeño", href: "/performance", icon: Trophy, adminOnly: true },
       { label: "Liquidación", href: "/payroll", icon: ReceiptText, adminOnly: true },
       { label: "Reportes", href: "/reports", icon: Banknote, adminOnly: true },
     ],

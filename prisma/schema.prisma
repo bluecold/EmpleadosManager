@@ -150,6 +150,7 @@ model Branch {
   shiftTemplates BranchShiftTemplate[]
   plannedShifts  PlannedShift[]
   branchShares   PayrollItemBranchShare[]
+  monthlySales   BranchMonthlySales[]
 
   @@map("branches")
 }
@@ -241,6 +242,7 @@ model Employee {
   vacations               VacationRecord[]
   advances                AdvanceBonus[]
   payrollItems            PayrollItem[]
+  performanceReviews      SellerPerformanceReview[]
 
   @@map("employees")
   @@index([branchId])
@@ -396,7 +398,8 @@ model AdvanceBonus {
   description   String?
   createdAt     DateTime            @default(now()) @map("created_at")
 
-  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  employee          Employee                 @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  performanceReview SellerPerformanceReview?
 
   @@map("advances_bonuses")
   @@index([employeeId, periodYear, periodMonth])
@@ -511,4 +514,73 @@ model PayrollPayment {
 
   @@map("payroll_payments")
   @@index([payrollItemId, createdAt])
+}
+
+// ── Desempeño comercial de vendedores ────────────────────────────────────────
+
+/// Singleton (id = 1): parámetros del bono de desempeño para vendedores.
+model PerformanceConfig {
+  id                    Int      @id @default(1)
+  bonusMaxPercent       Decimal  @default(12.00) @map("bonus_max_percent") @db.Decimal(5, 2)
+  weightBranchSales     Int      @default(35) @map("weight_branch_sales")
+  weightIndividualSales Int      @default(40) @map("weight_individual_sales")
+  weightOperational     Int      @default(25) @map("weight_operational")
+  tierPartialMin        Int      @default(90) @map("tier_partial_min")
+  tierPartialMultiplier Int      @default(50) @map("tier_partial_multiplier")
+  tierFullMin           Int      @default(100) @map("tier_full_min")
+  tierBonusMin          Int      @default(110) @map("tier_bonus_min")
+  tierBonusMultiplier   Int      @default(120) @map("tier_bonus_multiplier")
+  criterion1Label       String   @default("Tareas y orden en tiempo y forma") @map("criterion_1_label")
+  criterion2Label       String   @default("Atención al cliente y venta sugerida") @map("criterion_2_label")
+  criterion3Label       String   @default("Prolijidad de caja y control de stock") @map("criterion_3_label")
+  createdAt             DateTime @default(now()) @map("created_at")
+  updatedAt             DateTime @updatedAt @map("updated_at")
+
+  @@map("performance_config")
+}
+
+/// Objetivo y venta real mensual por sucursal comercial.
+model BranchMonthlySales {
+  id           String   @id @default(uuid()) @db.Uuid
+  branchId     String   @map("branch_id") @db.Uuid
+  periodMonth  Int      @map("period_month")
+  periodYear   Int      @map("period_year")
+  targetAmount Decimal  @default(0) @map("target_amount") @db.Decimal(14, 2)
+  actualAmount Decimal  @default(0) @map("actual_amount") @db.Decimal(14, 2)
+  notes        String?
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  branch Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
+
+  @@unique([branchId, periodMonth, periodYear])
+  @@index([periodYear, periodMonth])
+  @@map("branch_monthly_sales")
+}
+
+/// Evaluación mensual de desempeño de cada vendedor y vínculo con su bono en liquidación.
+model SellerPerformanceReview {
+  id                       String   @id @default(uuid()) @db.Uuid
+  employeeId               String   @map("employee_id") @db.Uuid
+  periodMonth              Int      @map("period_month")
+  periodYear               Int      @map("period_year")
+  individualSales          Decimal  @default(0) @map("individual_sales") @db.Decimal(14, 2)
+  individualTargetOverride Decimal? @map("individual_target_override") @db.Decimal(14, 2)
+  criterion1Score          Int      @default(100) @map("criterion_1_score")
+  criterion2Score          Int      @default(100) @map("criterion_2_score")
+  criterion3Score          Int      @default(100) @map("criterion_3_score")
+  notes                    String?
+  calculatedBonus          Decimal  @default(0) @map("calculated_bonus") @db.Decimal(14, 2)
+  finalBonusPercent        Decimal  @default(0) @map("final_bonus_percent") @db.Decimal(6, 2)
+  advanceBonusId           String?  @unique @map("advance_bonus_id") @db.Uuid
+  createdAt                DateTime @default(now()) @map("created_at")
+  updatedAt                DateTime @updatedAt @map("updated_at")
+
+  employee     Employee      @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  advanceBonus AdvanceBonus? @relation(fields: [advanceBonusId], references: [id], onDelete: SetNull)
+
+  @@unique([employeeId, periodMonth, periodYear])
+  @@index([periodYear, periodMonth])
+  @@index([employeeId])
+  @@map("seller_performance_reviews")
 }

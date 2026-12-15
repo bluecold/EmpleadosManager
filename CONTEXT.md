@@ -25,11 +25,12 @@
   (validación JWT local con `getClaims()`). Storage: **Supabase Storage** privado
   (`attendance-attachments`). Deploy objetivo: **Vercel** (runtime Node.js).
 - **Alcance completado:**
-  - Las 6 fases base + hardening RLS en las **17 tablas** de `public`.
+  - Las 6 fases base + hardening RLS en las **20 tablas** de `public`.
   - Rediseño UI completo (*Deep Jade `#0D6E5B` + Obsidian Slate `#0F172A`*, `Plus Jakarta Sans` + `JetBrains Mono`, modales accesibles, toasts flotantes, avatares y tarjetas KPI).
   - **Franjas horarias por sucursal** (`BranchShiftTemplate`), **régimen horario con vigencia histórica** (`EmployeeWorkSchedule`), **planificador mensual multi-sucursal** (`/planning` + `PlannedShift`), **trueque de francos entre compañeros**, **banco de horas/francos compensatorios** (`CompensatoryAdjustment` + estado `compensatory_off`) e **imputación proporcional de costo por sucursal** (`PayrollItemBranchShare`).
+  - **Bono de desempeño de vendedores** (`/performance` + `domain/performance.ts` + `PerformanceConfig`, `BranchMonthlySales`, `SellerPerformanceReview`): combina Ventas de Sucursal + Ventas Individuales normalizadas por hora + Operativo/Puntualidad como `%` del sueldo devengado del mes y sincroniza de forma idempotente con `AdvanceBonus` (`performance_bonus`).
   - **Anulación y auditoría de pagos** (`PayrollPayment`), **rol Encargado de sucursal** (`branch_manager` + `/users`), **adjuntos de certificados en Storage**, **reportes históricos comparativos** y **carga rápida de feriados nacionales futuros**.
-- **Verificación actual:** `test` **70/70** (12 archivos) ✅ · `typecheck` ✅ · `lint` ✅ · Supabase Advisors (0 `ERROR` de seguridad, RLS en 17/17 tablas) ✅.
+- **Verificación actual:** `test` **75/75** (13 archivos) ✅ · `typecheck` ✅ · `lint` ✅ · Supabase Advisors (0 `ERROR` de seguridad, RLS en 20/20 tablas) ✅.
 
 ---
 

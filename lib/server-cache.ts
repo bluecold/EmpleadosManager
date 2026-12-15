@@ -14,7 +14,8 @@ export type CacheTag =
   | "attendance"
   | "vacations"
   | "advances"
-  | "payroll";
+  | "payroll"
+  | "performance";
 
 interface CacheEntry {
   value: unknown;
