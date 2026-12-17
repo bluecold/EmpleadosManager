@@ -4,12 +4,12 @@ Sistema web moderno de **gestión de personal, planificación mensual de turnos,
 
 > Sin complejidad de ERP ni integración fiscal ARCA/AFIP: diseñado para que armar la planificación del mes tome minutos, cargar el parte diario tome segundos y liquidar el mes completo tome menos de 15 minutos, emitiendo comprobantes internos en PDF listos para enviar por WhatsApp.
 
-![Next.js 15](https://img.shields.io/badge/Next.js-15.5-0F172A?style=flat-square&logo=next.js)
+![Next.js 16](https://img.shields.io/badge/Next.js-16.5-0F172A?style=flat-square&logo=next.js)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.9-0D6E5B?style=flat-square&logo=typescript&logoColor=white)
 ![Tailwind CSS v4](https://img.shields.io/badge/Tailwind_CSS-v4-0F172A?style=flat-square&logo=tailwindcss)
 ![Prisma](https://img.shields.io/badge/Prisma-6.19-0D6E5B?style=flat-square&logo=prisma)
 ![Supabase](https://img.shields.io/badge/Supabase-Postgres_%2B_Auth_%2B_Storage-0F172A?style=flat-square&logo=supabase)
-![Vitest](https://img.shields.io/badge/Vitest-93_tests-0D6E5B?style=flat-square&logo=vitest)
+![Vitest](https://img.shields.io/badge/Vitest-96_tests-0D6E5B?style=flat-square&logo=vitest)
 
 ---
 
@@ -38,10 +38,10 @@ Sistema web moderno de **gestión de personal, planificación mensual de turnos,
 
 ## Stack tecnológico
 
-- **Frontend y Backend:** Next.js 15 (App Router, Server Components, Server Actions, Turbopack), React 19, TypeScript 5.9.
+- **Frontend y Backend:** Next.js 16 (App Router, Server Components, Server Actions, Turbopack), React 19, TypeScript 5.9.
 - **Diseño y UI:** Tailwind CSS v4, tipografías `Plus Jakarta Sans` y `JetBrains Mono` (`tabular-nums`), paleta *Deep Jade & Obsidian Slate*, modales accesibles y notificaciones toast.
 - **Base de datos y Auth:** PostgreSQL en Supabase vía Prisma ORM (`relationJoins` + caché en servidor con invalidación por tags), Supabase Auth (`getClaims()` local) y Supabase Storage privado.
-- **Documentos y Testing:** `@react-pdf/renderer`, `exceljs` y Vitest (`93` tests unitarios en `17` suites).
+- **Documentos y Testing:** `@react-pdf/renderer`, `exceljs` y Vitest (`96` tests unitarios en `18` suites).
 
 ---
 
@@ -87,7 +87,7 @@ npm run db:seed    # opcional: Oficina Central + 3 locales, franjas, 11 empleado
 
 ```bash
 npm run dev        # http://localhost:3000 (Turbopack)
-npm test           # 93 tests unitarios (Vitest)
+npm test           # 96 tests unitarios (Vitest)
 npm run typecheck  # tsc --noEmit
 npm run lint       # eslint .
 ```

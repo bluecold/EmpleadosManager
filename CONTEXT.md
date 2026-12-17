@@ -14,7 +14,7 @@
 
 ## 0. TL;DR
 
-- **EmpleadosManager** es una web app (Next.js 15 + TypeScript) de **gestión de
+- **EmpleadosManager** es una web app (Next.js 16 + TypeScript) de **gestión de
   legajos, planificación mensual de turnos, asistencia y liquidación interna de
   sueldos** para PyMEs comerciales argentinas (oficina central + sucursales de
   shopping con turnos solapados + sucursal con horario extendido y domingos ½ día).
@@ -30,7 +30,7 @@
   - **Franjas horarias por sucursal** (`BranchShiftTemplate`), **régimen horario con vigencia histórica** (`EmployeeWorkSchedule`), **planificador mensual multi-sucursal** (`/planning` + `PlannedShift`), **trueque de francos entre compañeros**, **banco de horas/francos compensatorios** (`CompensatoryAdjustment` + estado `compensatory_off`) e **imputación proporcional de costo por sucursal** (`PayrollItemBranchShare`).
   - **Bono de desempeño de vendedores** (`/performance` + `domain/performance.ts` + `PerformanceConfig`, `BranchMonthlySales`, `SellerPerformanceReview`): combina Ventas de Sucursal + Ventas Individuales normalizadas por hora + Operativo/Puntualidad como `%` del sueldo devengado del mes y sincroniza de forma idempotente con `AdvanceBonus` (`performance_bonus`).
   - **Anulación y auditoría de pagos** (`PayrollPayment`), **rol Encargado de sucursal** (`branch_manager` + `/users`), **adjuntos de certificados en Storage**, **reportes históricos comparativos** y **carga rápida de feriados nacionales futuros**.
-- **Verificación actual:** `test` **93/93** (17 archivos) ✅ · `typecheck` ✅ · `lint` ✅ · Supabase Advisors (0 `ERROR` de seguridad, RLS en 20/20 tablas) ✅.
+- **Verificación actual:** `test` **96/96** (18 archivos) ✅ · `typecheck` ✅ · `lint` ✅ · Supabase Advisors (0 `ERROR` de seguridad, RLS en 20/20 tablas) ✅.
 
 ---
 
@@ -94,7 +94,7 @@ No hay usuarios-empleados: el personal liquidado **no** inicia sesión en la app
 
 | Capa | Tecnología | Versión (semver declarado) |
 |---|---|---|
-| Framework | Next.js (App Router, Turbopack en dev) + React | `next ^15.5`, `react ^19.1` |
+| Framework | Next.js (App Router, Turbopack) + React | `next ^16.5`, `react ^19.1` |
 | Lenguaje | TypeScript | `^5.9` (`target: ES2022`) |
 | Estilos/UI | Tailwind CSS v4 (`@tailwindcss/postcss`) + componentes propios/shadcn (`components/ui/`) + `lucide-react` + `next/font/google` (`Plus Jakarta Sans`, `JetBrains Mono`) | `tailwindcss ^4.1` |
 | DB / ORM | PostgreSQL vía Prisma (`@prisma/client`, `relationJoins`) | `^6.19` |
@@ -200,10 +200,10 @@ PostgreSQL (**20 tablas en `public`**, todas con **RLS habilitado** y `REVOKE AL
 |---|---|---|
 | Fases 1–6 + Hardening + Post-MVP | 62 (11 archivos) | ✅ |
 | Rediseño UI + Horarios, Planificador, Banco y Prorrateo | 70 (12 archivos) | ✅ |
-| Desempeño + correcciones de permisos, SAC y meses cerrados | **93 (17 archivos)** | ✅ `npm test` · `npm run typecheck` · `npm run lint` |
+| Desempeño + correcciones de permisos, SAC y meses cerrados | **96 (18 archivos)** | ✅ `npm test` · `npm run typecheck` · `npm run lint` |
 
-**Archivos de test (17 archivos, 93 tests):**
-`domain/payroll.test.ts` (22) · `domain/performance.test.ts` (5) · `domain/periods.test.ts` (5) · `lib/auth-guard.test.ts` (2) · `domain/swap.test.ts` (4) · `lib/dates.test.ts` (2) · `domain/schedules.test.ts` (7) · `domain/vacation.test.ts` (9) ·
+**Archivos de test (18 archivos, 96 tests):**
+`domain/payroll.test.ts` (22) · `domain/performance.test.ts` (5) · `domain/periods.test.ts` (5) · `lib/auth-guard.test.ts` (2) · `domain/swap.test.ts` (4) · `lib/dates.test.ts` (2) · `lib/content-disposition.test.ts` (2) · `domain/schedules.test.ts` (7) · `domain/vacation.test.ts` (9) ·
 `domain/week.test.ts` (7) · `domain/ar-holidays.test.ts` (3) · `lib/validation.test.ts` (10) ·
 `lib/money.test.ts` (4) · `lib/server-cache.test.ts` (2) · `lib/services/receipt-data.service.test.ts` (3) ·
 `lib/services/payroll.service.test.ts` (4) · `lib/services/export.service.test.ts` (2) ·
