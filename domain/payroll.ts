@@ -189,8 +189,12 @@ export function calculatePayroll(
   }
   const holidayQuantityStr = holDen === 0n ? "0" : formatDecimalRational(holNum, holDen);
 
-  // 3) Presentismo (se pierde si supera faltas injustificadas o llegadas tarde)
+  // 3) Presentismo (se pierde si supera faltas injustificadas o llegadas tarde,
+  // o si quien cobra por hora no tiene ninguna hora paga en el mes)
+  const hasNoPaidHours =
+    input.payType === "hourly" && parseDecimal(input.commonHours).num === 0n && holNum === 0n;
   const presentismoLost =
+    hasNoPaidHours ||
     input.unjustifiedAbsences > settings.maxUnjustifiedAbsences ||
     input.lateArrivals > settings.maxLateArrivals;
   const presentismoBaseCents =

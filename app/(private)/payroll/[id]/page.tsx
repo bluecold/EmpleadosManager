@@ -264,7 +264,10 @@ export default async function PayrollDetailPage({
             ]);
             const presentismoLost =
               isZero(item.attendanceBonus) &&
-              (item.unjustifiedAbsences > settings.maxUnjustifiedAbsences ||
+              ((item.payTypeSnapshot === "hourly" &&
+                isZero(item.hoursWorked) &&
+                isZero(item.holidayHours)) ||
+                item.unjustifiedAbsences > settings.maxUnjustifiedAbsences ||
                 item.lateArrivals > settings.maxLateArrivals);
             const sacWarning =
               sacDue &&

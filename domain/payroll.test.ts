@@ -148,6 +148,17 @@ describe("presentismo", () => {
     );
     expect(c.attendanceBonus).toBe("50000.00");
   });
+
+  it("monto fijo: por hora con 0 horas en el mes no lo cobra", () => {
+    const fixed = { ...SETTINGS, attendanceBonusType: "fixed" as const, attendanceBonusValue: "50000.00" };
+    const none = calculatePayroll(fixed, hourly({ commonHours: "0.00" }));
+    expect(none.attendanceBonus).toBe("0.00");
+    expect(none.netTotal).toBe("0.00");
+
+    expect(calculatePayroll(fixed, hourly({ commonHours: "4" })).attendanceBonus).toBe("50000.00");
+    const onlyHoliday = hourly({ holidayEntries: [{ quantity: "8", multiplier: "2" }] });
+    expect(calculatePayroll(fixed, onlyHoliday).attendanceBonus).toBe("50000.00");
+  });
 });
 
 describe("vacaciones y faltas (mensual)", () => {
