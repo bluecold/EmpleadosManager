@@ -20,6 +20,7 @@ import {
   upsertAttendance,
   type MarkNormalResult,
 } from "@/lib/services/attendance.service";
+import { assertDatesOpen } from "@/lib/services/period-lock.service";
 import {
   removeAttendanceAttachment,
   uploadAttendanceAttachment,
@@ -54,6 +55,7 @@ function summarize(r: MarkNormalResult): string {
   if (r.skippedNoDefaultHours) {
     parts.push(`${r.skippedNoDefaultHours} sin horas configuradas`);
   }
+  if (r.skippedClosedDays) parts.push(`${r.skippedClosedDays} día(s) de un mes cerrado`);
   return parts.join(" · ");
 }
 
@@ -72,6 +74,8 @@ export async function upsertAttendanceAction(
     const employeeId = formString(formData, "employeeId");
     const date = parseDateInput(formString(formData, "date"));
     if (!date) throw new Error("La fecha no es válida.");
+    // Antes de subir adjuntos, para no dejar archivos huérfanos en Storage.
+    await assertDatesOpen([date]);
     const status = formString(formData, "status") as AttendanceStatus;
     if (!STATUSES.includes(status)) {
       throw new Error("El estado seleccionado no es válido.");

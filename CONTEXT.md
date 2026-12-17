@@ -30,7 +30,7 @@
   - **Franjas horarias por sucursal** (`BranchShiftTemplate`), **régimen horario con vigencia histórica** (`EmployeeWorkSchedule`), **planificador mensual multi-sucursal** (`/planning` + `PlannedShift`), **trueque de francos entre compañeros**, **banco de horas/francos compensatorios** (`CompensatoryAdjustment` + estado `compensatory_off`) e **imputación proporcional de costo por sucursal** (`PayrollItemBranchShare`).
   - **Bono de desempeño de vendedores** (`/performance` + `domain/performance.ts` + `PerformanceConfig`, `BranchMonthlySales`, `SellerPerformanceReview`): combina Ventas de Sucursal + Ventas Individuales normalizadas por hora + Operativo/Puntualidad como `%` del sueldo devengado del mes y sincroniza de forma idempotente con `AdvanceBonus` (`performance_bonus`).
   - **Anulación y auditoría de pagos** (`PayrollPayment`), **rol Encargado de sucursal** (`branch_manager` + `/users`), **adjuntos de certificados en Storage**, **reportes históricos comparativos** y **carga rápida de feriados nacionales futuros**.
-- **Verificación actual:** `test` **75/75** (13 archivos) ✅ · `typecheck` ✅ · `lint` ✅ · Supabase Advisors (0 `ERROR` de seguridad, RLS en 20/20 tablas) ✅.
+- **Verificación actual:** `test` **87/87** (15 archivos) ✅ · `typecheck` ✅ · `lint` ✅ · Supabase Advisors (0 `ERROR` de seguridad, RLS en 20/20 tablas) ✅.
 
 ---
 
@@ -73,6 +73,16 @@ No hay usuarios-empleados: el personal liquidado **no** inicia sesión en la app
     el saldo a compensar (`bankedHours`)**, y cuando se toma el **Franco compensatorio**
     (`compensatory_off`), esas horas se descuentan del saldo y se pagan como horas normales
     sin perder presentismo. También se puede liquidar el saldo en pesos desde el legajo.
+- **Aumentos:** rigen para el **mes completo** en la próxima liquidación, aunque se acuerden
+  a mitad de mes. La fecha de `SalaryHistory` es informativa; se liquida con `Employee.baseRate`.
+- **SAC:** la mejor remuneración compara los meses cerrados del semestre **y el mes que se
+  liquida**, si pertenece al semestre. El valor manual siempre manda. Si faltan meses cerrados, avisa.
+- **Meses cerrados:** no admiten altas, cambios ni bajas de adelantos, asistencia o vacaciones
+  (`lib/services/period-lock.service.ts`).
+- **Cierre:** recalcula en la misma transacción; si algo cambió desde el último cálculo,
+  actualiza el borrador y no cierra hasta que se revise.
+- **Accesos:** una cuenta sin perfil en `app_users` no entra. Solo la primera cuenta, cuando
+  no hay administradores, queda registrada como `admin`.
 - Idioma/formatos: interfaz 100% es-AR, moneda ARS `$ 1.234.567,89`, fechas
   `DD/MM/YYYY` y tipografía monoespaciada `JetBrains Mono` (`tabular-nums`) en importes.
 
@@ -160,7 +170,7 @@ domain/                       lógica PURA (sin DB/UI), 100% testeada con Vitest
 
 ## 4. Modelo de datos (`prisma/schema.prisma`)
 
-PostgreSQL (**17 tablas en `public`**, todas con **RLS habilitado** y `REVOKE ALL` para
+PostgreSQL (**20 tablas en `public`**, todas con **RLS habilitado** y `REVOKE ALL` para
 `anon`/`authenticated` en PostgREST). Montos `Decimal(14,2)`, fechas `@db.Date` UTC.
 
 | Modelo | Rol |
@@ -189,13 +199,14 @@ PostgreSQL (**17 tablas en `public`**, todas con **RLS habilitado** y `REVOKE AL
 | Etapa | Tests unitarios | Estado |
 |---|---|---|
 | Fases 1–6 + Hardening + Post-MVP | 62 (11 archivos) | ✅ |
-| Rediseño UI + Horarios, Planificador, Banco y Prorrateo | **70 (12 archivos)** | ✅ `npm test` · `npm run typecheck` · `npm run lint` |
+| Rediseño UI + Horarios, Planificador, Banco y Prorrateo | 70 (12 archivos) | ✅ |
+| Desempeño + correcciones de permisos, SAC y meses cerrados | **87 (15 archivos)** | ✅ `npm test` · `npm run typecheck` · `npm run lint` |
 
-**Archivos de test (12 archivos, 70 tests):**
-`domain/payroll.test.ts` (19) · `domain/schedules.test.ts` (7) · `domain/vacation.test.ts` (9) ·
+**Archivos de test (15 archivos, 87 tests):**
+`domain/payroll.test.ts` (22) · `domain/performance.test.ts` (5) · `domain/periods.test.ts` (5) · `lib/auth-guard.test.ts` (2) · `domain/schedules.test.ts` (7) · `domain/vacation.test.ts` (9) ·
 `domain/week.test.ts` (7) · `domain/ar-holidays.test.ts` (3) · `lib/validation.test.ts` (10) ·
 `lib/money.test.ts` (4) · `lib/server-cache.test.ts` (2) · `lib/services/receipt-data.service.test.ts` (3) ·
-`lib/services/payroll.service.test.ts` (2) · `lib/services/export.service.test.ts` (2) ·
+`lib/services/payroll.service.test.ts` (4) · `lib/services/export.service.test.ts` (2) ·
 `lib/services/reports.service.test.ts` (2).
 
 ---

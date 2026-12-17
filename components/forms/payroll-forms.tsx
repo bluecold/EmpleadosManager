@@ -118,7 +118,7 @@ export function ItemAdjustmentForm({
             />
             {sacWarning && (
               <p className="text-xs font-medium text-amber-700">
-                Todavía no hay mejor remuneración cargada para este semestre.
+                Faltan meses del semestre: cargá la mejor remuneración si fue en uno de ellos.
               </p>
             )}
           </div>

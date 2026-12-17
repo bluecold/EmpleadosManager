@@ -30,6 +30,8 @@ export interface SacInput {
   due: boolean;
   /** Mejor remuneración mensual del semestre ($), o null si no se conoce. */
   bestRemuneration: string | null;
+  /** El mes liquidado pertenece al semestre: también compite como mejor remuneración. */
+  includeCurrentPeriod?: boolean;
   /** Días empleado dentro del semestre (recortado al semestre). */
   daysEmployedInSemester: number;
 }
@@ -213,16 +215,36 @@ export function calculatePayroll(
     );
   }
 
+  const performanceCents = toCents(input.performanceBonus);
+  const otherAdditionsCents = toCents(input.otherAdditions);
+  const manualCents = toCents(input.manualAdjustmentAmount);
+
   // 5) SAC (solo si el mes es de pago)
   let sacCents = 0n;
   let sacBestUsed: string | null = null;
   let sacMissing = false;
   if (input.sac.due) {
-    if (input.sac.bestRemuneration == null) {
+    let bestCents =
+      input.sac.bestRemuneration == null ? null : toCents(input.sac.bestRemuneration);
+    if (input.sac.includeCurrentPeriod) {
+      // Haberes del mes sin SAC: mismo criterio que los meses cerrados.
+      const currentCents =
+        baseAmountCents +
+        hoursAmountCents +
+        holidaysAmountCents +
+        attendanceBonusCents +
+        performanceCents +
+        otherAdditionsCents +
+        vacationPlusCents +
+        manualCents;
+      if (currentCents > 0n && (bestCents == null || currentCents > bestCents)) {
+        bestCents = currentCents;
+      }
+    }
+    if (bestCents == null) {
       sacMissing = true;
     } else {
-      sacBestUsed = formatCents(toCents(input.sac.bestRemuneration));
-      const bestCents = toCents(input.sac.bestRemuneration);
+      sacBestUsed = formatCents(bestCents);
       const days = Math.min(Math.max(input.sac.daysEmployedInSemester, 0), 180);
       // (best/2) × (días/180) = best × días / 360; con 180 días → 50% exacto.
       sacCents = divRoundHalfUp(bestCents * BigInt(days), 360n);
@@ -238,11 +260,8 @@ export function calculatePayroll(
     );
   }
 
-  const performanceCents = toCents(input.performanceBonus);
-  const otherAdditionsCents = toCents(input.otherAdditions);
   const advancesCents = toCents(input.advancesDeduction);
   const otherDeductionsCents = toCents(input.otherDeductions);
-  const manualCents = toCents(input.manualAdjustmentAmount);
 
   const netCents =
     baseAmountCents +

@@ -9,6 +9,7 @@ import { periodRange } from "@/lib/services/payroll.service";
 import { roundMoney, sumMoneyStrings } from "@/lib/money";
 import { prisma } from "@/lib/prisma";
 import { cachedQuery, invalidateCache } from "@/lib/server-cache";
+import { assertDatesOpen } from "@/lib/services/period-lock.service";
 
 export async function getPerformanceConfig() {
   return cachedQuery(
@@ -459,6 +460,7 @@ export async function syncPerformanceBonusesToPayroll(month: number, year: numbe
   }
 
   const { end: periodEnd } = periodRange(month, year);
+  await assertDatesOpen([periodEnd]);
   let synced = 0;
 
   await prisma.$transaction(async (tx) => {

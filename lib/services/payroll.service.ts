@@ -10,12 +10,14 @@ import {
   resolvePayableAttendanceHours,
   type BranchHoursBucket,
 } from "@/domain/schedules";
+import { missingSemesterMonths } from "@/domain/periods";
 import { vacationDaysInPeriod } from "@/domain/vacation";
 import { isEmployedOn } from "@/domain/week";
 import { inclusiveDays } from "@/lib/dates";
 import { sumMoneyStrings } from "@/lib/money";
 import { prisma } from "@/lib/prisma";
 import { cachedQuery, invalidateCache } from "@/lib/server-cache";
+import { listClosedPeriods } from "@/lib/services/period-lock.service";
 import { getSettings } from "@/lib/services/settings.service";
 
 const DEC0 = "0.00";
@@ -138,17 +140,50 @@ export async function getPayrollByPeriod(month: number, year: number) {
   return payroll;
 }
 
+/** Meses del semestre sin liquidación cerrada: el SAC no puede considerarlos. */
+export async function listMissingSacMonths(month: number, year: number) {
+  return missingSemesterMonths(
+    semesterRange(month, year),
+    { month, year },
+    await listClosedPeriods(),
+  );
+}
+
+const TX_OPTIONS = { maxWait: 10_000, timeout: 30_000 };
+
+type PayrollSettings = Awaited<ReturnType<typeof getSettings>>;
+
+/** Serializa recálculo y cierre de una misma liquidación. */
+async function lockPayroll(tx: Prisma.TransactionClient, payrollId: string) {
+  await tx.$queryRaw`SELECT id FROM payrolls WHERE id = ${payrollId}::uuid FOR UPDATE`;
+  return tx.payroll.findUnique({ where: { id: payrollId } });
+}
+
 export async function generatePayroll(month: number, year: number) {
   const settings = await getSettings();
+  const result = await prisma.$transaction(
+    (tx) => recalculateDraft(tx, settings, month, year),
+    TX_OPTIONS,
+  );
+  invalidateCache("payroll");
+  return result;
+}
+
+async function recalculateDraft(
+  tx: Prisma.TransactionClient,
+  settings: PayrollSettings,
+  month: number,
+  year: number,
+) {
   const { start: periodStart, end: periodEnd } = periodRange(month, year);
   const sacDue = settings.sacMonths.includes(month);
   const semester = semesterRange(month, year);
   const daysInPeriod = periodEnd.getUTCDate();
 
-  const result = await prisma.$transaction(async (tx) => {
     let payroll = await tx.payroll.findUnique({
       where: { periodMonth_periodYear: { periodMonth: month, periodYear: year } },
     });
+    if (payroll) payroll = await lockPayroll(tx, payroll.id);
     if (payroll?.status === "closed") {
       throw new Error("Ese período ya está cerrado: no se puede recalcular.");
     }
@@ -448,6 +483,9 @@ export async function generatePayroll(month: number, year: number) {
         sac: {
           due: sacDue,
           bestRemuneration: best,
+          // El valor cargado a mano siempre manda sobre el cálculo automático.
+          includeCurrentPeriod:
+            override == null && periodStart >= semester.start && periodStart <= semester.end,
           daysEmployedInSemester: employedOverlapDays(
             emp.hireDate,
             emp.terminationDate,
@@ -551,10 +589,7 @@ export async function generatePayroll(month: number, year: number) {
       await tx.payrollItemBranchShare.createMany({ data: sharesToCreate });
     }
 
-    return { payroll, itemCount: rowsToCreate.length };
-  });
-  invalidateCache("payroll");
-  return result;
+    return { payroll, itemCount: rowsToCreate.length, rows: rowsToCreate };
 }
 
 export async function updateDraftItemAdjustment(
@@ -580,20 +615,89 @@ export async function updateDraftItemAdjustment(
   return generatePayroll(payroll.periodMonth, payroll.periodYear);
 }
 
-export async function closePayroll(payrollId: string) {
-  const payroll = await prisma.payroll.findUnique({ where: { id: payrollId } });
-  if (!payroll) throw new Error("La liquidación no existe.");
-  if (payroll.status === "closed") throw new Error("La liquidación ya estaba cerrada.");
-  const count = await prisma.payrollItem.count({ where: { payrollId } });
-  if (count === 0) {
-    throw new Error("No hay ítems para cerrar: generá primero la pre-liquidación.");
+const COMPARED_FIELDS = [
+  "baseRateSnapshot",
+  "workedDays",
+  "hoursWorked",
+  "holidayHours",
+  "holidayDays",
+  "unjustifiedAbsences",
+  "lateArrivals",
+  "vacationDays",
+  "baseAmount",
+  "hoursAmount",
+  "holidaysAmount",
+  "attendanceBonus",
+  "performanceBonus",
+  "otherAdditions",
+  "vacationPlus",
+  "sacAmount",
+  "absencesDeduction",
+  "advancesDeduction",
+  "otherDeductions",
+  "manualAdjustmentAmount",
+  "netTotal",
+] as const;
+
+type ComparableItem = { employeeId: string } & {
+  [K in (typeof COMPARED_FIELDS)[number]]?: { toString(): string } | null;
+};
+
+/** Cantidad de empleados cuyo recibo difiere entre el borrador y el recálculo. */
+export function countChangedItems(before: ComparableItem[], after: ComparableItem[]): number {
+  const key = (item: ComparableItem) =>
+    COMPARED_FIELDS.map((f) => Number(item[f]?.toString() ?? "0").toFixed(2)).join("|");
+  const prev = new Map(before.map((i) => [i.employeeId, key(i)]));
+  let changed = 0;
+  for (const item of after) {
+    if (prev.get(item.employeeId) !== key(item)) changed += 1;
+    prev.delete(item.employeeId);
   }
-  const closed = await prisma.payroll.update({
-    where: { id: payrollId },
-    data: { status: "closed", closedAt: new Date() },
-  });
+  return changed + prev.size;
+}
+
+export type ClosePayrollResult =
+  | { closed: true }
+  | { closed: false; changedCount: number; previousNet: string; currentNet: string };
+
+/**
+ * Recalcula y cierra en una misma transacción. Si los datos cambiaron desde el
+ * último cálculo, guarda el borrador actualizado y NO cierra, para que el
+ * administrador revise los importes antes de congelarlos.
+ */
+export async function closePayroll(payrollId: string): Promise<ClosePayrollResult> {
+  const settings = await getSettings();
+  const result = await prisma.$transaction(async (tx): Promise<ClosePayrollResult> => {
+    const payroll = await lockPayroll(tx, payrollId);
+    if (!payroll) throw new Error("La liquidación no existe.");
+    if (payroll.status === "closed") throw new Error("La liquidación ya estaba cerrada.");
+    const before = await tx.payrollItem.findMany({ where: { payrollId } });
+    if (before.length === 0) {
+      throw new Error("No hay ítems para cerrar: generá primero la pre-liquidación.");
+    }
+    const { rows } = await recalculateDraft(
+      tx,
+      settings,
+      payroll.periodMonth,
+      payroll.periodYear,
+    );
+    const changedCount = countChangedItems(before, rows as ComparableItem[]);
+    if (changedCount > 0) {
+      return {
+        closed: false,
+        changedCount,
+        previousNet: sumMoneyStrings(before.map((i) => i.netTotal.toString())),
+        currentNet: sumMoneyStrings(rows.map((i) => i.netTotal.toString())),
+      };
+    }
+    await tx.payroll.update({
+      where: { id: payrollId },
+      data: { status: "closed", closedAt: new Date() },
+    });
+    return { closed: true };
+  }, TX_OPTIONS);
   invalidateCache("payroll");
-  return closed;
+  return result;
 }
 
 function paymentStatusFor(net: string, paidCash: string, paidTransfer: string) {

@@ -392,7 +392,7 @@ export default async function EmployeeDetailPage({
               {formatARS(employee.baseRate)}
             </span>{" "}
             {employee.payType === "monthly" ? "por mes" : "por hora"}. Cada negociación
-            salarial se guarda con su fecha efectiva.
+            salarial se guarda con su fecha y rige completa desde la próxima liquidación.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
@@ -412,7 +412,7 @@ export default async function EmployeeDetailPage({
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Fecha efectiva</TableHead>
+                  <TableHead>Fecha</TableHead>
                   <TableHead>Anterior</TableHead>
                   <TableHead>Nuevo</TableHead>
                   <TableHead>Nota</TableHead>

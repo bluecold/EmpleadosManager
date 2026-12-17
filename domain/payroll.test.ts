@@ -239,3 +239,30 @@ describe("composición del neto", () => {
     expect(c.attendanceBonus).toBe("2776.67");
   });
 });
+
+describe("SAC con el mes liquidado dentro del semestre", () => {
+  const sac = (bestRemuneration: string | null, includeCurrentPeriod = true) => ({
+    due: true,
+    bestRemuneration,
+    daysEmployedInSemester: 184,
+    includeCurrentPeriod,
+  });
+  // 100 hs × 7.200 = 720.000 + 8,33% de presentismo = 779.976
+  const december = (s: ReturnType<typeof sac>) =>
+    calculatePayroll(SETTINGS, hourly({ commonHours: "100", sac: s }));
+
+  it("usa el mes actual si supera a los meses cerrados", () => {
+    const c = december(sac("600000.00"));
+    expect(c.sacBestRemunerationUsed).toBe("779976.00");
+    expect(c.sacAmount).toBe("389988.00");
+  });
+
+  it("conserva el mejor mes anterior si es mayor", () => {
+    expect(december(sac("900000.00")).sacAmount).toBe("450000.00");
+  });
+
+  it("no compite cuando hay valor manual o el mes es de otro semestre", () => {
+    expect(december(sac("600000.00", false)).sacAmount).toBe("300000.00");
+    expect(december(sac(null, false)).sacMissingBestRemuneration).toBe(true);
+  });
+});

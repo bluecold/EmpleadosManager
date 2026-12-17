@@ -98,8 +98,8 @@ export default async function UsersPage({
         <CardContent className="p-0">
           {users.length === 0 ? (
             <p className="p-6 text-sm text-muted-foreground">
-              Todavía no hay perfiles en <code>app_users</code>. Cualquier cuenta creada
-              en Supabase Auth sin perfil aquí entra como Administrador por defecto.
+              Todavía no hay perfiles registrados. Las cuentas sin perfil no pueden
+              ingresar al sistema.
             </p>
           ) : (
             <Table>
@@ -173,7 +173,7 @@ export default async function UsersPage({
                         <ConfirmForm
                           action={deleteAppUserAction.bind(null, u.id)}
                           confirmLabel="Eliminar"
-                          message={`¿Eliminar el perfil de ${u.email}?`}
+                          message={`¿Eliminar el perfil de ${u.email}? Perderá el acceso al sistema.`}
                         >
                           <Button
                             type="submit"

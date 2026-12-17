@@ -27,8 +27,9 @@ export interface AccessContext {
  * Resuelve el contexto de permisos del usuario actual (cacheado por request).
  * - Si el usuario tiene fila en `app_users` (por `supabaseUserId` o por `email`,
  *   auto-vinculando `supabaseUserId` en su primer ingreso), aplica su rol y sucursal.
- * - Si no existe fila en `app_users`, lo trata como `admin` (compatibilidad con
- *   el administrador inicial creado directo en Supabase Auth).
+ * - Si todavía no hay ningún administrador registrado, la primera cuenta que
+ *   ingresa queda registrada como tal (alta inicial).
+ * - En cualquier otro caso, una cuenta sin perfil NO tiene acceso.
  */
 export const getAccessContext = cache(async (): Promise<AccessContext | null> => {
   const user = await getCurrentUser();
@@ -57,14 +58,28 @@ export const getAccessContext = cache(async (): Promise<AccessContext | null> =>
         invalidateCache("app-users");
       }
 
+      if (!profile && user.email) {
+        const admins = await prisma.appUser.count({ where: { role: "admin" } });
+        if (admins === 0) {
+          const email = user.email.toLowerCase();
+          profile = await prisma.appUser.upsert({
+            where: { email },
+            update: {},
+            create: { email, supabaseUserId: user.id, role: "admin" },
+            include: { branch: { select: { name: true } } },
+          });
+          invalidateCache("app-users");
+        }
+      }
+
       if (!profile) {
         return {
           userId: user.id,
           email: user.email,
-          role: "admin" as AppUserRole,
+          role: "branch_manager" as AppUserRole,
           branchId: null,
           branchName: null,
-          active: true,
+          active: false,
         };
       }
 

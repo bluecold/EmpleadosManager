@@ -40,7 +40,7 @@ import { requireAdminPage } from "@/lib/auth-guard";
 import { formatDate, periodLabel } from "@/lib/dates";
 import { PAYMENT_METHOD_LABELS, PAY_TYPE_LABELS } from "@/lib/labels";
 import { formatAmountInput, formatARS, sumMoneyStrings } from "@/lib/money";
-import { getPayrollById } from "@/lib/services/payroll.service";
+import { getPayrollById, listMissingSacMonths } from "@/lib/services/payroll.service";
 import { getSettings } from "@/lib/services/settings.service";
 import { cn } from "@/lib/utils";
 
@@ -67,6 +67,10 @@ export default async function PayrollDetailPage({
   const closed = payroll.status === "closed";
   const sacDue = settings.sacMonths.includes(payroll.periodMonth);
   const items = payroll.items;
+  const missingSacMonths =
+    sacDue && !closed
+      ? await listMissingSacMonths(payroll.periodMonth, payroll.periodYear)
+      : [];
 
   type NumericItemField =
     | "baseAmount"
@@ -192,6 +196,21 @@ export default async function PayrollDetailPage({
         </p>
       )}
 
+      {missingSacMonths.length > 0 && (
+        <p
+          role="alert"
+          className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+        >
+          <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+          <span>
+            El SAC puede estar incompleto: no hay liquidación cerrada de{" "}
+            {missingSacMonths.map((p) => periodLabel(p.month, p.year)).join(", ")}. Si
+            alguno de esos meses fue el mejor sueldo del semestre, cargalo en{" "}
+            <strong>Mejor remuneración SAC</strong> dentro de cada recibo.
+          </span>
+        </p>
+      )}
+
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <KpiCard
           label="Total haberes"
@@ -248,7 +267,9 @@ export default async function PayrollDetailPage({
               (item.unjustifiedAbsences > settings.maxUnjustifiedAbsences ||
                 item.lateArrivals > settings.maxLateArrivals);
             const sacWarning =
-              sacDue && isZero(item.sacAmount) && !item.sacBestRemunerationOverride;
+              sacDue &&
+              !item.sacBestRemunerationOverride &&
+              (isZero(item.sacAmount) || missingSacMonths.length > 0);
 
             const concepts: { label: string; amount: string; kind: "add" | "sub" }[] = [];
             const push = (
@@ -322,8 +343,10 @@ export default async function PayrollDetailPage({
                         )}
                         {sacWarning && (
                           <Badge variant="warning">
-                            <TriangleAlert className="size-3" aria-hidden="true" /> SAC
-                            sin mejor remuneración
+                            <TriangleAlert className="size-3" aria-hidden="true" />{" "}
+                            {isZero(item.sacAmount)
+                              ? "SAC sin mejor remuneración"
+                              : "SAC con historial incompleto"}
                           </Badge>
                         )}
                       </div>

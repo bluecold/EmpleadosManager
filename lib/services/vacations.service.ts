@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { inclusiveDays } from "@/lib/dates";
 import { cachedQuery, invalidateCache } from "@/lib/server-cache";
 import { dateRangesOverlap } from "@/domain/week";
+import { assertRangeChangeOpen } from "@/lib/services/period-lock.service";
 import {
   seniorityYears,
   suggestedVacationDays,
@@ -70,8 +71,18 @@ async function validate(
   return { employee };
 }
 
+async function getVacationRange(id: string) {
+  const current = await prisma.vacationRecord.findUnique({
+    where: { id },
+    select: { employeeId: true, startDate: true, endDate: true },
+  });
+  if (!current) throw new Error("El registro de vacaciones no existe.");
+  return current;
+}
+
 export async function createVacation(input: VacationInput) {
   await validate(input);
+  await assertRangeChangeOpen(null, input);
   const created = await prisma.vacationRecord.create({
     data: {
       employeeId: input.employeeId,
@@ -88,6 +99,13 @@ export async function createVacation(input: VacationInput) {
 
 export async function updateVacation(id: string, input: VacationInput) {
   await validate(input, id);
+  const current = await getVacationRange(id);
+  if (current.employeeId === input.employeeId) {
+    await assertRangeChangeOpen(current, input);
+  } else {
+    await assertRangeChangeOpen(current, null);
+    await assertRangeChangeOpen(null, input);
+  }
   const updated = await prisma.vacationRecord.update({
     where: { id },
     data: {
@@ -104,6 +122,7 @@ export async function updateVacation(id: string, input: VacationInput) {
 }
 
 export async function deleteVacation(id: string) {
+  await assertRangeChangeOpen(await getVacationRange(id), null);
   await prisma.vacationRecord.delete({ where: { id } });
   invalidateCache("vacations", "attendance");
 }

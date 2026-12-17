@@ -183,10 +183,10 @@ export function EmployeeForm({
         {initial && (
           <div className="grid gap-4 rounded-md border bg-muted/40 p-3 md:grid-cols-2">
             <div className="space-y-2">
-              <Label htmlFor="salaryEffectiveDate">Fecha efectiva del nuevo sueldo</Label>
+              <Label htmlFor="salaryEffectiveDate">Fecha del aumento</Label>
               <Input id="salaryEffectiveDate" name="salaryEffectiveDate" type="date" />
               <p className="text-xs text-muted-foreground">
-                Solo aplica si cambiás el monto de arriba: queda registrado en el historial (por defecto, hoy).
+                Solo si cambiás el monto de arriba. Queda en el historial; el nuevo valor se aplica al mes completo en la próxima liquidación.
               </p>
             </div>
             <div className="space-y-2">

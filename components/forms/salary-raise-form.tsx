@@ -29,15 +29,20 @@ export function SalaryRaiseForm({
           <p className="text-xs text-muted-foreground">{payTypeLabel}</p>
         </div>
         <div className="space-y-2">
-          <Label htmlFor="effectiveDate">Fecha efectiva</Label>
+          <Label htmlFor="effectiveDate">Fecha del aumento</Label>
           <Input id="effectiveDate" name="effectiveDate" type="date" />
-          <p className="text-xs text-muted-foreground">Por defecto: hoy.</p>
+          <p className="text-xs text-muted-foreground">Solo queda en el historial (por defecto, hoy).</p>
         </div>
         <div className="space-y-2">
           <Label htmlFor="notes">Nota</Label>
           <Input id="notes" name="notes" placeholder="Aumento paritario, ajuste…" />
         </div>
       </div>
+      <p className="text-xs text-muted-foreground">
+        El nuevo valor se aplica al <strong>mes completo</strong> en la próxima
+        liquidación, aunque lo cargues a mitad de mes. También actualiza los borradores
+        sin cerrar cuando se recalculan.
+      </p>
       <Button type="submit" disabled={pending} variant="secondary">
         {pending ? (
           <>

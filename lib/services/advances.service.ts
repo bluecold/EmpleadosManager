@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { formatDate } from "@/lib/dates";
 import { sumMoneyStrings } from "@/lib/money";
 import { cachedQuery, invalidateCache } from "@/lib/server-cache";
+import { assertDatesOpen } from "@/lib/services/period-lock.service";
 import { isEmployedOn } from "@/domain/week";
 import { ADVANCE_TYPE_LABELS, isAdvanceAddition } from "@/lib/labels";
 
@@ -59,8 +60,18 @@ function toData(input: AdvanceInput) {
   };
 }
 
+async function getAdvanceDate(id: string): Promise<Date> {
+  const current = await prisma.advanceBonus.findUnique({
+    where: { id },
+    select: { date: true },
+  });
+  if (!current) throw new Error("El concepto no existe.");
+  return current.date;
+}
+
 export async function createAdvance(input: AdvanceInput) {
   await validate(input);
+  await assertDatesOpen([input.date]);
   const created = await prisma.advanceBonus.create({ data: toData(input), include: advanceInclude });
   invalidateCache("advances");
   return created;
@@ -68,6 +79,7 @@ export async function createAdvance(input: AdvanceInput) {
 
 export async function updateAdvance(id: string, input: AdvanceInput) {
   await validate(input);
+  await assertDatesOpen([await getAdvanceDate(id), input.date]);
   const updated = await prisma.advanceBonus.update({
     where: { id },
     data: toData(input),
@@ -78,6 +90,7 @@ export async function updateAdvance(id: string, input: AdvanceInput) {
 }
 
 export async function deleteAdvance(id: string) {
+  await assertDatesOpen([await getAdvanceDate(id)]);
   await prisma.advanceBonus.delete({ where: { id } });
   invalidateCache("advances");
 }

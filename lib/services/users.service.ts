@@ -60,6 +60,24 @@ async function validateUserInput(input: AppUserInput, excludeId?: string) {
   };
 }
 
+/** Evita quedarse sin ningún administrador activo con acceso al sistema. */
+async function assertAnotherActiveAdmin(id: string) {
+  const target = await prisma.appUser.findUnique({
+    where: { id },
+    select: { role: true, active: true },
+  });
+  if (!target) throw new Error("El usuario no existe.");
+  if (target.role !== "admin" || !target.active) return;
+  const others = await prisma.appUser.count({
+    where: { role: "admin", active: true, supabaseUserId: { not: null }, id: { not: id } },
+  });
+  if (others === 0) {
+    throw new Error(
+      "Es el único administrador activo que ya ingresó al sistema. Antes, otro administrador tiene que iniciar sesión.",
+    );
+  }
+}
+
 export async function createAppUser(input: AppUserInput) {
   const data = await validateUserInput(input);
   const created = await prisma.appUser.create({ data, include: userInclude });
@@ -69,6 +87,7 @@ export async function createAppUser(input: AppUserInput) {
 
 export async function updateAppUser(id: string, input: AppUserInput) {
   const data = await validateUserInput(input, id);
+  if (data.role !== "admin") await assertAnotherActiveAdmin(id);
   const updated = await prisma.appUser.update({
     where: { id },
     data,
@@ -79,6 +98,7 @@ export async function updateAppUser(id: string, input: AppUserInput) {
 }
 
 export async function setAppUserActive(id: string, active: boolean) {
+  if (!active) await assertAnotherActiveAdmin(id);
   const updated = await prisma.appUser.update({
     where: { id },
     data: { active },
@@ -88,6 +108,7 @@ export async function setAppUserActive(id: string, active: boolean) {
 }
 
 export async function deleteAppUser(id: string) {
+  await assertAnotherActiveAdmin(id);
   await prisma.appUser.delete({ where: { id } });
   invalidateCache("app-users");
 }

@@ -9,10 +9,12 @@ import {
   resolvePayableAttendanceHours,
 } from "@/domain/schedules";
 import { addDays, getWeekDays, isEmployedOn, startOfWeekMonday } from "@/domain/week";
+import { isDateInPeriods } from "@/domain/periods";
 import { formatDate } from "@/lib/dates";
 import { prisma } from "@/lib/prisma";
 import { cachedQuery, invalidateCache } from "@/lib/server-cache";
 import { listHolidaysBetween } from "./holidays.service";
+import { assertDatesOpen, listClosedPeriods } from "./period-lock.service";
 import { getCompensatoryBalancesMap } from "./planning.service";
 import { listVacationsBetween } from "./vacations.service";
 
@@ -196,6 +198,7 @@ async function normalizeAttendance(input: AttendanceInput) {
 }
 
 export async function upsertAttendance(input: AttendanceInput) {
+  await assertDatesOpen([input.date]);
   const data = await normalizeAttendance(input);
   const saved = await prisma.scheduleAttendance.upsert({
     where: { employeeId_date: { employeeId: data.employeeId, date: data.date } },
@@ -226,6 +229,12 @@ export async function getAttendance(id: string) {
 }
 
 export async function deleteAttendance(id: string) {
+  const current = await prisma.scheduleAttendance.findUnique({
+    where: { id },
+    select: { date: true },
+  });
+  if (!current) throw new Error("El registro no existe.");
+  await assertDatesOpen([current.date]);
   const deleted = await prisma.scheduleAttendance.delete({
     where: { id },
     select: { id: true, attachmentPath: true },
@@ -348,6 +357,8 @@ export interface MarkNormalResult {
   skippedExisting: number;
   skippedVacation: number;
   skippedNoDefaultHours: number;
+  /** Días omitidos por pertenecer a un mes con liquidación cerrada. */
+  skippedClosedDays: number;
 }
 
 /**
@@ -359,8 +370,12 @@ export interface MarkNormalResult {
  */
 async function markNormalAttendanceForDates(
   branchId: string,
-  dates: Date[],
+  requestedDates: Date[],
 ): Promise<MarkNormalResult> {
+  const closed = await listClosedPeriods();
+  const dates = requestedDates.filter((d) => !isDateInPeriods(d, closed));
+  if (dates.length === 0) await assertDatesOpen(requestedDates);
+
   const result: MarkNormalResult = {
     created: 0,
     workedCreated: 0,
@@ -368,6 +383,7 @@ async function markNormalAttendanceForDates(
     skippedExisting: 0,
     skippedVacation: 0,
     skippedNoDefaultHours: 0,
+    skippedClosedDays: requestedDates.length - dates.length,
   };
   if (dates.length === 0) return result;
 

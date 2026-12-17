@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { requireAdmin } from "@/lib/auth-guard";
 import { prisma } from "@/lib/prisma";
 import { errorState, formString, type ActionState } from "@/lib/action-utils";
+import { formatARS } from "@/lib/money";
 import { parseArAmount, parseNonNegativeInt } from "@/lib/validation";
 import {
   closePayroll,
@@ -120,15 +121,20 @@ export async function updateItemAdjustmentAction(
 
 export async function closePayrollAction(payrollId: string, formData: FormData) {
   void formData;
+  let notice: string | null = null;
   try {
     await requireAdmin();
-    await closePayroll(payrollId);
+    const result = await closePayroll(payrollId);
+    if (!result.closed) {
+      notice = `No se cerró: había cambios posteriores al último cálculo en ${result.changedCount} recibo(s). El neto pasó de ${formatARS(result.previousNet)} a ${formatARS(result.currentNet)}. Revisá los importes y volvé a cerrar.`;
+    }
   } catch (e) {
     const msg = e instanceof Error ? e.message : "No se pudo cerrar la liquidación.";
     redirect(`/payroll/${payrollId}?error=${encodeURIComponent(msg)}`);
   }
   revalidatePath(`/payroll/${payrollId}`);
   revalidatePath("/payroll");
+  if (notice) redirect(`/payroll/${payrollId}?error=${encodeURIComponent(notice)}`);
   redirect(`/payroll/${payrollId}?saved=Liquidación+cerrada`);
 }
 

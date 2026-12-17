@@ -16,6 +16,7 @@ import { formatDate, toDateInputValue } from "@/lib/dates";
 import { roundMoney } from "@/lib/money";
 import { prisma } from "@/lib/prisma";
 import { cachedQuery, invalidateCache } from "@/lib/server-cache";
+import { assertDatesOpen } from "@/lib/services/period-lock.service";
 
 // ── 1. Plantillas de turnos por sucursal ─────────────────────────────────────
 
@@ -357,6 +358,7 @@ export async function liquidateCompensatoryHoursToPay(params: {
   if (!Number.isFinite(hrs) || hrs <= 0) {
     throw new Error("Las horas a liquidar deben ser mayores a 0.");
   }
+  await assertDatesOpen([params.date]);
 
   const emp = await prisma.employee.findUnique({
     where: { id: params.employeeId },
@@ -874,6 +876,7 @@ export async function swapEmployeeRestDays(params: {
   if (params.employeeAId === params.employeeBId) {
     throw new Error("Elegí dos empleados distintos para intercambiar el franco.");
   }
+  if (params.syncAttendance) await assertDatesOpen([params.dateA, params.dateB]);
 
   const [empA, empB] = await Promise.all([
     prisma.employee.findUnique({ where: { id: params.employeeAId } }),
