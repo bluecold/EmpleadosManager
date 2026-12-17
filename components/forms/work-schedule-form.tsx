@@ -14,6 +14,7 @@ import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { UTC_WEEKDAY_LABELS } from "@/lib/labels";
 import { FormError } from "./form-error";
+import { keepFormValues } from "./keep-form-values";
 
 const ORDERED_DAYS = [1, 2, 3, 4, 5, 6, 0] as const; // Lun..Dom
 
@@ -132,7 +133,7 @@ export function WorkScheduleForm({
   }
 
   return (
-    <form action={formAction} className="space-y-4">
+    <form {...keepFormValues(formAction)} className="space-y-4">
       <FormError message={state && !state.ok ? state.error : null} />
 
       <div className="flex flex-wrap items-center gap-1.5">
@@ -392,7 +393,7 @@ export function CompensatoryActionsForm({
   return (
     <div className="grid gap-4 md:grid-cols-2">
       <form
-        action={adjFormAction}
+        {...keepFormValues(adjFormAction)}
         className="space-y-3 rounded-xl border border-border/80 bg-slate-50/60 p-3.5"
       >
         <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
@@ -436,7 +437,7 @@ export function CompensatoryActionsForm({
       </form>
 
       <form
-        action={liqFormAction}
+        {...keepFormValues(liqFormAction)}
         className="space-y-3 rounded-xl border border-border/80 bg-slate-50/60 p-3.5"
       >
         <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">

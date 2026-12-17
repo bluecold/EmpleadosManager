@@ -37,7 +37,7 @@ import {
 import { EmployeeAvatar } from "@/components/ui/employee-avatar";
 import { KpiCard } from "@/components/ui/kpi-card";
 import { requireAdminPage } from "@/lib/auth-guard";
-import { formatDate, periodLabel } from "@/lib/dates";
+import { formatTimestampDate, periodLabel } from "@/lib/dates";
 import { PAYMENT_METHOD_LABELS, PAY_TYPE_LABELS } from "@/lib/labels";
 import { formatAmountInput, formatARS, sumMoneyStrings } from "@/lib/money";
 import { getPayrollById, listMissingSacMonths } from "@/lib/services/payroll.service";
@@ -152,7 +152,7 @@ export default async function PayrollDetailPage({
           </h1>
           <p className="text-sm text-muted-foreground">
             {items.length} empleados
-            {payroll.closedAt && ` · cerrada el ${formatDate(payroll.closedAt)}`}
+            {payroll.closedAt && ` · cerrada el ${formatTimestampDate(payroll.closedAt)}`}
             {sacDue && " · incluye SAC"}
           </p>
         </div>
@@ -570,7 +570,7 @@ export default async function PayrollDetailPage({
                                     >
                                       <span>
                                         <span className="font-mono text-muted-foreground">
-                                          {formatDate(p.createdAt)}
+                                          {formatTimestampDate(p.createdAt)}
                                         </span>
                                         {" · "}
                                         <span

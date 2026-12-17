@@ -15,6 +15,7 @@ import { Select } from "@/components/ui/select";
 import { UTC_WEEKDAY_LABELS } from "@/lib/labels";
 import { cn } from "@/lib/utils";
 import { FormError } from "./form-error";
+import { keepFormValues } from "./keep-form-values";
 
 export interface BranchWithTemplatesOption {
   id: string;
@@ -91,7 +92,7 @@ export function MonthlySellerRotationForm({
   }
 
   return (
-    <form action={formAction} className="space-y-3">
+    <form {...keepFormValues(formAction)} className="space-y-3">
       <input type="hidden" name="month" value={month} />
       <input type="hidden" name="year" value={year} />
       <input type="hidden" name="branchFilter" value={branchFilter ?? ""} />
@@ -398,7 +399,7 @@ export function InteractivePlanningCell({
                   </button>
                 </div>
 
-                <form action={formAction} className="mt-4 space-y-3.5">
+                <form {...keepFormValues(formAction)} className="mt-4 space-y-3.5">
                   <input type="hidden" name="month" value={month} />
                   <input type="hidden" name="year" value={year} />
                   <input type="hidden" name="branchFilter" value={branchFilter ?? ""} />

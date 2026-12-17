@@ -54,7 +54,7 @@ export default async function VacationsPage({
   const year =
     yearParam && /^\d{4}$/.test(yearParam)
       ? Number(yearParam)
-      : new Date().getUTCFullYear();
+      : todayDbDate().getUTCFullYear();
 
   const [yearRecordsRaw, employeesRes] = await Promise.all([
     listVacations({ year }),

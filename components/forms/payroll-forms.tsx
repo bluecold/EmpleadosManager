@@ -16,6 +16,7 @@ import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { MONTH_LABELS } from "@/lib/labels";
 import { FormError } from "./form-error";
+import { keepFormValues } from "./keep-form-values";
 
 export function GeneratePayrollForm({
   defaultMonth,
@@ -28,7 +29,7 @@ export function GeneratePayrollForm({
   const years = [defaultYear - 1, defaultYear, defaultYear + 1];
 
   return (
-    <form action={formAction} className="space-y-3">
+    <form {...keepFormValues(formAction)} className="space-y-3">
       <FormError message={state && !state.ok ? state.error : null} />
       <div className="flex flex-wrap items-end gap-2">
         <div className="space-y-1">
@@ -91,7 +92,7 @@ export function ItemAdjustmentForm({
   const [state, formAction, pending] = useActionState(action, null);
 
   return (
-    <form action={formAction} className="space-y-3 rounded-md border bg-muted/30 p-3">
+    <form {...keepFormValues(formAction)} className="space-y-3 rounded-md border bg-muted/30 p-3">
       <input type="hidden" name="payrollId" value={payrollId} />
       <p className="text-sm font-medium">Ajuste manual (pre-liquidación)</p>
       <FormError message={state && !state.ok ? state.error : null} />
@@ -158,7 +159,7 @@ export function PaymentForm({
   const [state, formAction, pending] = useActionState(action, null);
 
   return (
-    <form action={formAction} className="space-y-3 rounded-md border bg-muted/30 p-3">
+    <form {...keepFormValues(formAction)} className="space-y-3 rounded-md border bg-muted/30 p-3">
       <input type="hidden" name="payrollId" value={payrollId} />
       <p className="flex items-center gap-1.5 text-sm font-medium">
         <Wallet className="size-4" /> Registrar pago
@@ -204,7 +205,7 @@ export function ReversePaymentForm({
   const [state, formAction, pending] = useActionState(action, null);
 
   return (
-    <form action={formAction} className="space-y-3 rounded-md border border-amber-300/80 bg-amber-50/40 p-3">
+    <form {...keepFormValues(formAction)} className="space-y-3 rounded-md border border-amber-300/80 bg-amber-50/40 p-3">
       <input type="hidden" name="payrollId" value={payrollId} />
       <p className="flex items-center gap-1.5 text-sm font-medium text-amber-900">
         <RotateCcw className="size-4" aria-hidden="true" /> Anular o corregir pago parcial

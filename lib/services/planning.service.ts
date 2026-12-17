@@ -11,6 +11,7 @@ import {
   resolveEffectiveSchedule,
   type WeeklyPatternMap,
 } from "@/domain/schedules";
+import { findSwapProblem } from "@/domain/swap";
 import { isEmployedOn } from "@/domain/week";
 import { formatDate, toDateInputValue } from "@/lib/dates";
 import { roundMoney } from "@/lib/money";
@@ -872,6 +873,8 @@ export async function swapEmployeeRestDays(params: {
   dateB: Date;
   branchId?: string;
   syncAttendance?: boolean;
+  /** Encargado: solo empleados y turnos de esta sucursal. */
+  restrictToBranchId?: string;
 }) {
   if (params.employeeAId === params.employeeBId) {
     throw new Error("Elegí dos empleados distintos para intercambiar el franco.");
@@ -879,8 +882,14 @@ export async function swapEmployeeRestDays(params: {
   if (params.syncAttendance) await assertDatesOpen([params.dateA, params.dateB]);
 
   const [empA, empB] = await Promise.all([
-    prisma.employee.findUnique({ where: { id: params.employeeAId } }),
-    prisma.employee.findUnique({ where: { id: params.employeeBId } }),
+    prisma.employee.findUnique({
+      where: { id: params.employeeAId },
+      include: { workSchedules: true },
+    }),
+    prisma.employee.findUnique({
+      where: { id: params.employeeBId },
+      include: { workSchedules: true },
+    }),
   ]);
   if (!empA || !empB) throw new Error("Uno de los empleados seleccionados no existe.");
 
@@ -899,8 +908,74 @@ export async function swapEmployeeRestDays(params: {
     }),
   ]);
 
-  void planA_onA;
-  void planB_onB;
+  const swapDates = [params.dateA, params.dateB];
+  const swapEmployeeIds = [empA.id, empB.id];
+  const [attendances, vacations] = await Promise.all([
+    prisma.scheduleAttendance.findMany({
+      where: { employeeId: { in: swapEmployeeIds }, date: { in: swapDates } },
+      select: { employeeId: true, date: true, status: true, branchId: true },
+    }),
+    prisma.vacationRecord.findMany({
+      where: {
+        employeeId: { in: swapEmployeeIds },
+        OR: swapDates.map((d) => ({ startDate: { lte: d }, endDate: { gte: d } })),
+      },
+      select: { employeeId: true, startDate: true, endDate: true },
+    }),
+  ]);
+
+  const plans = [planA_onA, planB_onA, planA_onB, planB_onB];
+  if (params.restrictToBranchId) {
+    const own = params.restrictToBranchId;
+    for (const emp of [empA, empB]) {
+      const plannedHere = plans.some((p) => p?.employeeId === emp.id && p.branchId === own);
+      if (emp.branchId !== own && !plannedHere) {
+        throw new Error(`${emp.fullName} no pertenece a tu sucursal ni tiene turnos en ella.`);
+      }
+    }
+    if ([...plans, ...attendances].some((r) => r && r.branchId !== own)) {
+      throw new Error(
+        "Uno de esos días corresponde a otra sucursal. Pedile el cambio al administrador.",
+      );
+    }
+  }
+
+  const personOn = (emp: typeof empA, plan: typeof planA_onA, date: Date) => {
+    if (!isEmployedOn(emp, date)) {
+      throw new Error(`${emp.fullName} no estaba en relación laboral el ${formatDate(date)}.`);
+    }
+    if (
+      vacations.some(
+        (v) => v.employeeId === emp.id && date >= v.startDate && date <= v.endDate,
+      )
+    ) {
+      throw new Error(`${emp.fullName} está de vacaciones el ${formatDate(date)}.`);
+    }
+    const schedule = resolveEffectiveSchedule(emp.workSchedules, date);
+    return {
+      name: emp.fullName,
+      planned:
+        plan?.status ?? (schedule ? resolveDayFromSchedule(schedule, date).status : null),
+      attendance:
+        attendances.find(
+          (a) => a.employeeId === emp.id && a.date.getTime() === date.getTime(),
+        )?.status ?? null,
+    };
+  };
+  const problem =
+    findSwapProblem({
+      dateLabel: formatDate(params.dateA),
+      covering: personOn(empA, planA_onA, params.dateA),
+      resting: personOn(empB, planB_onA, params.dateA),
+    }) ??
+    (params.dateA.getTime() === params.dateB.getTime()
+      ? null
+      : findSwapProblem({
+          dateLabel: formatDate(params.dateB),
+          covering: personOn(empB, planB_onB, params.dateB),
+          resting: personOn(empA, planA_onB, params.dateB),
+        }));
+  if (problem) throw new Error(problem);
 
   const branchOnA = planB_onA?.branchId ?? params.branchId ?? empB.branchId;
   const hoursOnA =

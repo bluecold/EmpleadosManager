@@ -1,3 +1,4 @@
+import { todayDbDate } from "@/lib/dates";
 import { prisma } from "@/lib/prisma";
 import { getArgentineNationalHolidays } from "@/domain/ar-holidays";
 import { cachedQuery, invalidateCache } from "@/lib/server-cache";
@@ -44,7 +45,7 @@ export async function listHolidayYears(): Promise<number[]> {
         orderBy: { date: "asc" },
       });
       const set = new Set(rows.map((r) => r.date.getUTCFullYear()));
-      const current = new Date().getUTCFullYear();
+      const current = todayDbDate().getUTCFullYear();
       for (let y = current - 1; y <= current + 3; y++) {
         set.add(y);
       }

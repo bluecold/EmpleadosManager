@@ -10,14 +10,14 @@ import {
   assertBranchScope,
   requireAttendanceAccess,
 } from "@/lib/auth-guard";
-import { parseDateInput, toDateInputValue } from "@/lib/dates";
+import { parseDateInput, toDateInputValue, todayDbDate } from "@/lib/dates";
 import { prisma } from "@/lib/prisma";
 import {
   deleteAttendance,
   getAttendance,
   markNormalAttendanceForDay,
   markNormalAttendanceForWeek,
-  upsertAttendance,
+  saveAttendance,
   type MarkNormalResult,
 } from "@/lib/services/attendance.service";
 import { assertDatesOpen } from "@/lib/services/period-lock.service";
@@ -43,7 +43,7 @@ function contextFrom(formData: FormData): { branchId: string; weekStart: Date } 
   const branchId = formString(formData, "branchId");
   const rawWeek = formString(formData, "weekStart");
   const parsed = parseDateInput(rawWeek);
-  return { branchId, weekStart: parsed ? startOfWeekMonday(parsed) : new Date() };
+  return { branchId, weekStart: startOfWeekMonday(parsed ?? todayDbDate()) };
 }
 
 function summarize(r: MarkNormalResult): string {
@@ -74,8 +74,6 @@ export async function upsertAttendanceAction(
     const employeeId = formString(formData, "employeeId");
     const date = parseDateInput(formString(formData, "date"));
     if (!date) throw new Error("La fecha no es válida.");
-    // Antes de subir adjuntos, para no dejar archivos huérfanos en Storage.
-    await assertDatesOpen([date]);
     const status = formString(formData, "status") as AttendanceStatus;
     if (!STATUSES.includes(status)) {
       throw new Error("El estado seleccionado no es válido.");
@@ -117,16 +115,26 @@ export async function upsertAttendanceAction(
         : formString(formData, "rowBranchId") || targetBranchId;
     if (!rowBranchId) throw new Error("No se indicó la sucursal del registro.");
 
-    const [existing, planned] = await Promise.all([
-      prisma.scheduleAttendance.findUnique({
-        where: { employeeId_date: { employeeId, date } },
-        select: { branchId: true, attachmentPath: true },
-      }),
+    const recordId = formString(formData, "recordId").trim() || null;
+    const [existing, planned, occupied] = await Promise.all([
+      recordId ? getAttendance(recordId) : Promise.resolve(null),
       prisma.plannedShift.findUnique({
         where: { employeeId_date: { employeeId, date } },
         select: { branchId: true },
       }),
+      prisma.scheduleAttendance.findUnique({
+        where: { employeeId_date: { employeeId, date } },
+        select: { id: true },
+      }),
     ]);
+    if (recordId && !existing) {
+      throw new Error("El registro que estabas editando ya no existe. Volvé a la grilla.");
+    }
+    if (occupied && occupied.id !== recordId) {
+      throw new Error(
+        "Ese empleado ya tiene un registro en esa fecha. Abrilo desde la grilla para editarlo.",
+      );
+    }
 
     if (ctx.role === "branch_manager") {
       const emp = await prisma.employee.findUnique({
@@ -134,16 +142,24 @@ export async function upsertAttendanceAction(
         select: { branchId: true },
       });
       if (!emp) throw new Error("El empleado seleccionado no existe.");
+      const sameEmployee = existing?.employeeId === employeeId;
       const allowed =
         emp.branchId === ctx.branchId ||
-        existing?.branchId === ctx.branchId ||
+        (sameEmployee && existing?.branchId === ctx.branchId) ||
         planned?.branchId === ctx.branchId;
-      if (!allowed) {
+      const canEditExisting =
+        !existing ||
+        existing.branchId === ctx.branchId ||
+        existing.employee.branchId === ctx.branchId;
+      if (!allowed || !canEditExisting) {
         throw new Error(
           "Solo podés cargar asistencia para empleados asignados o planificados en tu sucursal.",
         );
       }
     }
+
+    // Antes de subir adjuntos, para no dejar archivos huérfanos en Storage.
+    await assertDatesOpen(existing ? [existing.date, date] : [date]);
 
     let attachmentPath: string | null | undefined = undefined;
     let attachmentName: string | null | undefined = undefined;
@@ -166,7 +182,7 @@ export async function upsertAttendanceAction(
       if (existing?.attachmentPath) oldPathToDelete = existing.attachmentPath;
     }
 
-    await upsertAttendance({
+    await saveAttendance({
       employeeId,
       branchId: rowBranchId,
       date,
@@ -183,7 +199,7 @@ export async function upsertAttendanceAction(
       notes: formString(formData, "notes").trim() || null,
       attachmentPath,
       attachmentName,
-    });
+    }, recordId);
 
     if (oldPathToDelete) {
       await removeAttendanceAttachment(oldPathToDelete);

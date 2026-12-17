@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { FormError } from "./form-error";
+import { keepFormValues } from "./keep-form-values";
 
 export interface BranchInitial {
   id: string;
@@ -26,7 +27,7 @@ export function BranchForm({ initial }: { initial?: BranchInitial | null }) {
   const [state, formAction, pending] = useActionState(action, null);
 
   return (
-    <form action={formAction} className="space-y-4">
+    <form {...keepFormValues(formAction)} className="space-y-4">
       <FormError message={state && !state.ok ? state.error : null} />
       <div className="grid gap-4 md:grid-cols-3">
         <div className="space-y-2">

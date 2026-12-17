@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { FormError } from "./form-error";
+import { keepFormValues } from "./keep-form-values";
 
 export interface EmployeeInitial {
   id: string;
@@ -52,7 +53,7 @@ export function EmployeeForm({
   const [payType, setPayType] = useState(initial?.payType ?? "hourly");
 
   return (
-    <form action={formAction} className="space-y-6">
+    <form {...keepFormValues(formAction)} className="space-y-6">
       <FormError message={state && !state.ok ? state.error : null} />
 
       <section className="space-y-4">

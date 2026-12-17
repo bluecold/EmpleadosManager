@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { FormError } from "./form-error";
+import { keepFormValues } from "./keep-form-values";
 
 const SCORE_OPTIONS = [
   { value: 100, label: "100% · Excelente" },
@@ -49,7 +50,7 @@ export function PerformanceConfigForm({
   );
 
   return (
-    <form action={formAction} className="space-y-4">
+    <form {...keepFormValues(formAction)} className="space-y-4">
       <input type="hidden" name="month" value={month} />
       <input type="hidden" name="year" value={year} />
       <FormError message={state && !state.ok ? state.error : null} />
@@ -258,7 +259,7 @@ export function BranchSalesForm({
   const hasSuggestion = Number(suggestedTarget) > 0;
 
   return (
-    <form action={formAction} className="space-y-2.5">
+    <form {...keepFormValues(formAction)} className="space-y-2.5">
       <input type="hidden" name="month" value={month} />
       <input type="hidden" name="year" value={year} />
       <input type="hidden" name="branchId" value={branchId} />
@@ -353,7 +354,7 @@ export function SellerReviewForm({
   const [state, formAction, pending] = useActionState(saveSellerReviewAction, null);
 
   return (
-    <form action={formAction} className="space-y-3">
+    <form {...keepFormValues(formAction)} className="space-y-3">
       <input type="hidden" name="month" value={month} />
       <input type="hidden" name="year" value={year} />
       <input type="hidden" name="employeeId" value={employeeId} />

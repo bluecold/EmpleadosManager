@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { FormError } from "./form-error";
+import { keepFormValues } from "./keep-form-values";
 
 export function SalaryRaiseForm({
   employeeId,
@@ -20,7 +21,7 @@ export function SalaryRaiseForm({
   const [state, formAction, pending] = useActionState(action, null);
 
   return (
-    <form action={formAction} className="space-y-3">
+    <form {...keepFormValues(formAction)} className="space-y-3">
       <FormError message={state && !state.ok ? state.error : null} />
       <div className="grid gap-3 md:grid-cols-3">
         <div className="space-y-2">

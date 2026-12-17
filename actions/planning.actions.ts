@@ -390,9 +390,8 @@ export async function swapRestDaysAction(
 
   try {
     const ctx = await requireAttendanceAccess();
-    if (ctx.role === "branch_manager") {
-      assertBranchScope(ctx, branchId);
-    }
+    const isManager = ctx.role === "branch_manager";
+    if (isManager) assertBranchScope(ctx, branchId);
 
     const employeeAId = formString(formData, "employeeAId");
     const employeeBId = formString(formData, "employeeBId");
@@ -408,6 +407,7 @@ export async function swapRestDaysAction(
       dateB,
       branchId: branchId || undefined,
       syncAttendance,
+      restrictToBranchId: isManager ? branchId : undefined,
     });
   } catch (e) {
     return errorState(e);

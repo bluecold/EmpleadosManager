@@ -28,7 +28,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { requireAdminPage } from "@/lib/auth-guard";
-import { formatDate, toDateInputValue } from "@/lib/dates";
+import { formatDate, toDateInputValue, todayDbDate } from "@/lib/dates";
 import { formatAmountInput } from "@/lib/money";
 import {
   getHoliday,
@@ -45,7 +45,7 @@ export default async function HolidaysPage({
 }) {
   await requireAdminPage();
   const { year: yearParam, edit, saved, error } = await searchParams;
-  const currentYear = new Date().getUTCFullYear();
+  const currentYear = todayDbDate().getUTCFullYear();
   const year =
     yearParam && /^\d{4}$/.test(yearParam) ? Number(yearParam) : currentYear;
   const [years, holidays] = await Promise.all([

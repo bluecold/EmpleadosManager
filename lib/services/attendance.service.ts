@@ -1,4 +1,4 @@
-import type { AttendanceStatus, EmployeeRole, PayType } from "@prisma/client";
+import { Prisma, type AttendanceStatus, type EmployeeRole, type PayType } from "@prisma/client";
 
 import {
   buildMonFriWeeklyPattern,
@@ -197,16 +197,44 @@ async function normalizeAttendance(input: AttendanceInput) {
   };
 }
 
-export async function upsertAttendance(input: AttendanceInput) {
-  await assertDatesOpen([input.date]);
+/**
+ * Crea un registro (`recordId` null) o edita el indicado. Si se cambia la fecha o
+ * el empleado, mueve ese mismo registro. Nunca pisa otro ya cargado.
+ */
+export async function saveAttendance(input: AttendanceInput, recordId: string | null) {
+  const current = recordId
+    ? await prisma.scheduleAttendance.findUnique({
+        where: { id: recordId },
+        select: { employeeId: true, date: true },
+      })
+    : null;
+  if (recordId && !current) {
+    throw new Error("El registro que estabas editando ya no existe. Volvé a la grilla.");
+  }
+  await assertDatesOpen(current ? [current.date, input.date] : [input.date]);
   const data = await normalizeAttendance(input);
-  const saved = await prisma.scheduleAttendance.upsert({
-    where: { employeeId_date: { employeeId: data.employeeId, date: data.date } },
-    create: data,
-    update: data,
-  });
-  invalidateCache("attendance", "branches", "employees");
-  return saved;
+  const moved =
+    current != null &&
+    (current.employeeId !== data.employeeId || current.date.getTime() !== data.date.getTime());
+
+  try {
+    const saved = recordId
+      ? await prisma.scheduleAttendance.update({
+          where: { id: recordId },
+          // El vínculo de cambio de franco pertenece al día y empleado originales.
+          data: moved ? { ...data, swappedWithId: null } : data,
+        })
+      : await prisma.scheduleAttendance.create({ data });
+    invalidateCache("attendance", "branches", "employees");
+    return saved;
+  } catch (e) {
+    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
+      throw new Error(
+        `Ese empleado ya tiene un registro el ${formatDate(data.date)}. Abrilo desde la grilla para editarlo.`,
+      );
+    }
+    throw e;
+  }
 }
 
 export async function getAttendance(id: string) {

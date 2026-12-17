@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { FormError } from "./form-error";
+import { keepFormValues } from "./keep-form-values";
 
 export interface UserFormInitial {
   id: string;
@@ -38,7 +39,7 @@ export function UserForm({
   );
 
   return (
-    <form action={formAction} className="space-y-4">
+    <form {...keepFormValues(formAction)} className="space-y-4">
       <FormError message={state && !state.ok ? state.error : null} />
 
       <div className="grid gap-4 md:grid-cols-2">

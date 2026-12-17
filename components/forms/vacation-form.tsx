@@ -15,6 +15,7 @@ import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { inclusiveDays } from "@/lib/dates";
 import { FormError } from "./form-error";
+import { keepFormValues } from "./keep-form-values";
 
 export interface VacationEmployeeOption {
   id: string;
@@ -59,7 +60,7 @@ export function VacationForm({
   const suggestion = suggestions[employeeId];
 
   return (
-    <form action={formAction} className="space-y-4">
+    <form {...keepFormValues(formAction)} className="space-y-4">
       <FormError message={state && !state.ok ? state.error : null} />
 
       <div className="grid gap-4 md:grid-cols-3">

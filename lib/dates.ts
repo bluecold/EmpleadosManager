@@ -50,10 +50,24 @@ export function parseDateInput(value: string | null | undefined): Date | null {
   return date;
 }
 
-/** Hoy como fecha calendario UTC (para efectividades de aumentos, bajas, etc.). */
-export function todayDbDate(): Date {
-  const now = new Date();
-  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+const BUSINESS_TIME_ZONE = "America/Argentina/Buenos_Aires";
+
+const businessDateFormatter = new Intl.DateTimeFormat("es-AR", {
+  day: "2-digit",
+  month: "2-digit",
+  year: "numeric",
+  timeZone: BUSINESS_TIME_ZONE,
+});
+
+/** Día argentino (DD/MM/YYYY) de un instante real: createdAt, closedAt, etc. */
+export function formatTimestampDate(value: Date): string {
+  return businessDateFormatter.format(value);
+}
+
+/** Hoy en Argentina, como fecha calendario (medianoche UTC, igual que @db.Date). */
+export function todayDbDate(now: Date = new Date()): Date {
+  const [day, month, year] = formatTimestampDate(now).split("/").map(Number);
+  return new Date(Date.UTC(year, month - 1, day));
 }
 
 /**

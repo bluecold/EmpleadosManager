@@ -1,4 +1,4 @@
-import { inclusiveDays } from "@/lib/dates";
+import { inclusiveDays, todayDbDate } from "@/lib/dates";
 
 /**
  * Días de vacaciones sugeridos (referencia LCT Argentina), función pura.
@@ -11,7 +11,7 @@ import { inclusiveDays } from "@/lib/dates";
  */
 export function suggestedVacationDays(
   hireDate: Date,
-  referenceDate: Date = new Date(),
+  referenceDate: Date = todayDbDate(),
 ): number {
   const workedDays = inclusiveDays(hireDate, referenceDate);
 
@@ -51,7 +51,7 @@ export function vacationDaysInPeriod(
 }
 
 /** Años de antigüedad cumplidos en la fecha de referencia. */
-export function seniorityYears(hireDate: Date, referenceDate: Date = new Date()): number {
+export function seniorityYears(hireDate: Date, referenceDate: Date = todayDbDate()): number {
   let years = referenceDate.getUTCFullYear() - hireDate.getUTCFullYear();
   const anniversaryNotReached =
     referenceDate.getUTCMonth() < hireDate.getUTCMonth() ||

@@ -15,6 +15,7 @@ import { Select } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import { ADVANCE_TYPE_HINTS, ADVANCE_TYPE_LABELS } from "@/lib/labels";
 import { FormError } from "./form-error";
+import { keepFormValues } from "./keep-form-values";
 
 export interface AdvanceEmployeeOption {
   id: string;
@@ -66,7 +67,7 @@ export function AdvanceForm({
   const isAdditionHint = type === "performance_bonus" || type === "other_addition";
 
   return (
-    <form action={formAction} className="space-y-5">
+    <form {...keepFormValues(formAction)} className="space-y-5">
       <FormError message={state && !state.ok ? state.error : null} />
 
       <div className="space-y-2">

@@ -12,6 +12,7 @@ import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { computeHoursFromTimeRange } from "@/domain/schedules";
 import { FormError } from "./form-error";
+import { keepFormValues } from "./keep-form-values";
 
 export interface AttendanceEmployeeOption {
   id: string;
@@ -78,7 +79,14 @@ export function AttendanceForm({
   const [bankedHours, setBankedHours] = useState(initial.bankedHours);
   const [compensatedHours, setCompensatedHours] = useState(initial.compensatedHours);
   const [status, setStatus] = useState(initial.status);
+  const [date, setDate] = useState(initial.date);
   const [isHoliday, setIsHoliday] = useState(initial.isHoliday || isHolidayOnDate);
+
+  // El feriado depende de la fecha: al cambiarla, el servidor vuelve a detectarlo.
+  function handleDateChange(next: string) {
+    setDate(next);
+    setIsHoliday(next === initial.date && (initial.isHoliday || isHolidayOnDate));
+  }
 
   const selectedEmployee = employees.find((e) => e.id === employeeId);
   const isHourly = selectedEmployee?.payType === "hourly";
@@ -107,7 +115,8 @@ export function AttendanceForm({
   }
 
   return (
-    <form action={formAction} className="space-y-5">
+    <form {...keepFormValues(formAction)} className="space-y-5">
+      <input type="hidden" name="recordId" value={initial.recordId ?? ""} />
       <input type="hidden" name="branchId" value={gridBranchId} />
       <input type="hidden" name="weekStart" value={weekStart} />
       <input type="hidden" name="rowBranchId" value={branchId} />
@@ -142,9 +151,10 @@ export function AttendanceForm({
             name="date"
             type="date"
             required
-            defaultValue={initial.date}
+            value={date}
+            onChange={(e) => handleDateChange(e.target.value)}
           />
-          {isHolidayOnDate && (
+          {isHolidayOnDate && date === initial.date && (
             <p className="text-xs font-medium text-amber-700">
               Feriado en calendario: si trabajó se liquida con el multiplicador del
               feriado.

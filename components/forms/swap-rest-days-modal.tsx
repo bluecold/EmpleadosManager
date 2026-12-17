@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { FormError } from "./form-error";
+import { keepFormValues } from "./keep-form-values";
 
 export function SwapRestDaysModal({
   employees,
@@ -87,7 +88,7 @@ export function SwapRestDaysModal({
                   </button>
                 </div>
 
-                <form action={formAction} className="mt-4 space-y-4">
+                <form {...keepFormValues(formAction)} className="mt-4 space-y-4">
                   <input type="hidden" name="returnTo" value={returnTo} />
                   <input type="hidden" name="branchId" value={branchId ?? ""} />
                   <input type="hidden" name="weekStart" value={weekStart ?? ""} />

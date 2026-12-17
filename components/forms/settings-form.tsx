@@ -11,6 +11,7 @@ import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { MONTH_SHORT_LABELS } from "@/lib/labels";
 import { FormError } from "./form-error";
+import { keepFormValues } from "./keep-form-values";
 
 export interface SettingsInitial {
   businessName: string;
@@ -28,7 +29,7 @@ export function SettingsForm({ initial }: { initial: SettingsInitial }) {
   const [state, formAction, pending] = useActionState(updateSettingsAction, null);
 
   return (
-    <form action={formAction} className="space-y-6">
+    <form {...keepFormValues(formAction)} className="space-y-6">
       <FormError message={state && !state.ok ? state.error : null} />
 
       <div className="grid gap-4 md:grid-cols-2">
