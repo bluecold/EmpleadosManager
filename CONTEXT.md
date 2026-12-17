@@ -30,7 +30,7 @@
   - **Franjas horarias por sucursal** (`BranchShiftTemplate`), **régimen horario con vigencia histórica** (`EmployeeWorkSchedule`), **planificador mensual multi-sucursal** (`/planning` + `PlannedShift`), **trueque de francos entre compañeros**, **banco de horas/francos compensatorios** (`CompensatoryAdjustment` + estado `compensatory_off`) e **imputación proporcional de costo por sucursal** (`PayrollItemBranchShare`).
   - **Bono de desempeño de vendedores** (`/performance` + `domain/performance.ts` + `PerformanceConfig`, `BranchMonthlySales`, `SellerPerformanceReview`): combina Ventas de Sucursal + Ventas Individuales normalizadas por hora + Operativo/Puntualidad como `%` del sueldo devengado del mes y sincroniza de forma idempotente con `AdvanceBonus` (`performance_bonus`).
   - **Anulación y auditoría de pagos** (`PayrollPayment`), **rol Encargado de sucursal** (`branch_manager` + `/users`), **adjuntos de certificados en Storage**, **reportes históricos comparativos** y **carga rápida de feriados nacionales futuros**.
-- **Verificación actual:** `test` **97/97** (18 archivos) ✅ · `typecheck` ✅ · `lint` ✅ · Supabase Advisors (0 `ERROR` de seguridad, RLS en 20/20 tablas) ✅.
+- **Verificación actual:** `test` **103/103** (19 archivos) ✅ · `typecheck` ✅ · `lint` ✅ · Supabase Advisors (0 `ERROR` de seguridad, RLS en 20/20 tablas) ✅.
 
 ---
 
@@ -73,6 +73,10 @@ No hay usuarios-empleados: el personal liquidado **no** inicia sesión en la app
     el saldo a compensar (`bankedHours`)**, y cuando se toma el **Franco compensatorio**
     (`compensatory_off`), esas horas se descuentan del saldo y se pagan como horas normales
     sin perder presentismo. También se puede liquidar el saldo en pesos desde el legajo.
+- **Planificación flexible:** `/planning/week` edita la semana de un empleado día por día.
+  `PlannedShift.manual` marca las excepciones cargadas a mano: autocompletar, asignación rápida y
+  repetir semana las respetan (salvo que se pida reemplazarlas) y copiar el mes no las toma como
+  regla. Mover un franco no afecta el banco compensatorio ni la asistencia ya cargada.
 - **Presentismo:** quien cobra por hora y tiene 0 horas pagas en el mes no lo cobra, aunque
   sea un monto fijo. Cuentan feriados trabajados, compensatorios y vacaciones.
 - **Aumentos:** rigen para el **mes completo** en la próxima liquidación, aunque se acuerden
@@ -202,10 +206,10 @@ PostgreSQL (**20 tablas en `public`**, todas con **RLS habilitado** y `REVOKE AL
 |---|---|---|
 | Fases 1–6 + Hardening + Post-MVP | 62 (11 archivos) | ✅ |
 | Rediseño UI + Horarios, Planificador, Banco y Prorrateo | 70 (12 archivos) | ✅ |
-| Desempeño + correcciones de permisos, SAC y meses cerrados | **97 (18 archivos)** | ✅ `npm test` · `npm run typecheck` · `npm run lint` |
+| Desempeño + correcciones de permisos, SAC y meses cerrados | **103 (19 archivos)** | ✅ `npm test` · `npm run typecheck` · `npm run lint` |
 
-**Archivos de test (18 archivos, 97 tests):**
-`domain/payroll.test.ts` (23) · `domain/performance.test.ts` (5) · `domain/periods.test.ts` (5) · `lib/auth-guard.test.ts` (2) · `domain/swap.test.ts` (4) · `lib/dates.test.ts` (2) · `lib/content-disposition.test.ts` (2) · `domain/schedules.test.ts` (7) · `domain/vacation.test.ts` (9) ·
+**Archivos de test (19 archivos, 103 tests):**
+`domain/payroll.test.ts` (23) · `domain/performance.test.ts` (5) · `domain/periods.test.ts` (5) · `domain/week-plan.test.ts` (6) · `lib/auth-guard.test.ts` (2) · `domain/swap.test.ts` (4) · `lib/dates.test.ts` (2) · `lib/content-disposition.test.ts` (2) · `domain/schedules.test.ts` (7) · `domain/vacation.test.ts` (9) ·
 `domain/week.test.ts` (7) · `domain/ar-holidays.test.ts` (3) · `lib/validation.test.ts` (10) ·
 `lib/money.test.ts` (4) · `lib/server-cache.test.ts` (2) · `lib/services/receipt-data.service.test.ts` (3) ·
 `lib/services/payroll.service.test.ts` (4) · `lib/services/export.service.test.ts` (2) ·

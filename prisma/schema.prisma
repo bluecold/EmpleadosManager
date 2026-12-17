@@ -284,6 +284,8 @@ model PlannedShift {
   startTime    String?            @map("start_time")
   endTime      String?            @map("end_time")
   plannedHours Decimal            @default(0) @map("planned_hours") @db.Decimal(5, 2)
+  /// Excepción cargada a mano: las herramientas masivas la respetan y no se copia al mes siguiente.
+  manual       Boolean            @default(false)
   notes        String?
   createdAt    DateTime           @default(now()) @map("created_at")
   updatedAt    DateTime           @updatedAt @map("updated_at")

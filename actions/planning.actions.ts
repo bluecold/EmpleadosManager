@@ -12,7 +12,7 @@ import {
   requireAdmin,
   requireAttendanceAccess,
 } from "@/lib/auth-guard";
-import { parseDateInput, toDateInputValue, todayDbDate } from "@/lib/dates";
+import { formatDate, parseDateInput, toDateInputValue, todayDbDate } from "@/lib/dates";
 import {
   addCompensatoryAdjustment,
   applyBranchShiftPreset,
@@ -28,6 +28,7 @@ import {
   upsertPlannedShiftCell,
   type BranchPresetKind,
 } from "@/lib/services/planning.service";
+import { moveRestDay, saveEmployeeWeek } from "@/lib/services/week-plan.service";
 import { parseArAmount } from "@/lib/validation";
 
 // ── 1. Franjas horarias por sucursal ─────────────────────────────────────────
@@ -138,7 +139,9 @@ export async function upsertWorkScheduleAction(
           hours: work ? dayHours : "0.00",
           startTime: work ? dayStart : null,
           endTime: work ? dayEnd : null,
-          shiftLabel: work ? shiftLabel : null,
+          shiftLabel: work
+            ? formString(formData, `day_${d}_label`).trim() || shiftLabel
+            : null,
         };
       }
     }
@@ -256,6 +259,7 @@ export async function generateMonthlyPlanAction(formData: FormData) {
       year,
       branchId: branchFilter,
       overwriteExisting: overwrite,
+      includeManual: overwrite && formData.get("includeManual") === "on",
     });
     created = res.created;
   } catch (e) {
@@ -301,6 +305,7 @@ export async function assignMonthRotationAction(
   const month = Number(formString(formData, "month"));
   const year = Number(formString(formData, "year"));
   const branchFilter = formString(formData, "branchFilter") || undefined;
+  let saved = "Rotación mensual aplicada";
   try {
     await requireAdmin();
     const employeeId = formString(formData, "employeeId");
@@ -312,7 +317,7 @@ export async function assignMonthRotationAction(
     if (!dailyHours) throw new Error("Indicá las horas diarias (ej. 7 o 4).");
     const restWeekday = Number(formString(formData, "restWeekday") || "0");
 
-    await assignEmployeeMonthRotation({
+    const { keptManual } = await assignEmployeeMonthRotation({
       month,
       year,
       employeeId,
@@ -322,14 +327,16 @@ export async function assignMonthRotationAction(
       endTime,
       dailyHours,
       restWeekday,
+      includeManual: formData.get("includeManual") === "on",
     });
+    if (keptManual > 0) saved += `. Días cambiados a mano que se respetaron: ${keptManual}`;
   } catch (e) {
     return errorState(e);
   }
   revalidatePath("/planning");
   revalidatePath("/attendance");
   redirect(
-    `${planningUrl(month, year, branchFilter)}&saved=Rotaci%C3%B3n+mensual+aplicada`,
+    `${planningUrl(month, year, branchFilter)}&saved=${encodeURIComponent(saved)}`,
   );
 }
 
@@ -374,6 +381,115 @@ export async function upsertPlannedCellAction(
   revalidatePath("/planning");
   revalidatePath("/attendance");
   redirect(`${planningUrl(month, year, branchFilter)}&saved=Turno+actualizado`);
+}
+
+// ── Editor semanal por empleado ──────────────────────────────────────────────
+
+function attendanceNotice(dates: Date[]): string | null {
+  if (dates.length === 0) return null;
+  const list = dates.map((d) => formatDate(d).slice(0, 5)).join(", ");
+  return `Ojo: ya hay asistencia cargada el ${list} y no se modificó; corregila en Asistencia`;
+}
+
+function parseWeekDays(raw: string) {
+  const list: unknown = JSON.parse(raw || "[]");
+  if (!Array.isArray(list) || list.length > 7) {
+    throw new Error("Los datos de la semana no son válidos.");
+  }
+  const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+  return (list as Record<string, unknown>[]).map((d) => {
+    const date = parseDateInput(str(d.date));
+    if (!date) throw new Error("Una de las fechas no es válida.");
+    const status = d.status === "day_off" ? ("day_off" as const) : ("work" as const);
+    const hours = str(d.hours) ? parseArAmount(str(d.hours)) : "";
+    if (status === "work" && hours == null) {
+      throw new Error(`Las horas del ${formatDate(date)} no son válidas (ej. 7 o 4,5).`);
+    }
+    return {
+      date,
+      status,
+      branchId: str(d.branchId),
+      shiftLabel: str(d.shiftLabel) || null,
+      startTime: str(d.startTime) || null,
+      endTime: str(d.endTime) || null,
+      plannedHours: hours ?? "",
+    };
+  });
+}
+
+function weekUrl(employeeId: string, date: Date, saved: string) {
+  return `/planning/week?employee=${encodeURIComponent(employeeId)}&date=${toDateInputValue(date)}&saved=${encodeURIComponent(saved)}`;
+}
+
+export async function saveEmployeeWeekAction(
+  _prev: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  let target: string;
+  try {
+    await requireAdmin();
+    const employeeId = formString(formData, "employeeId");
+    const weekStart = parseDateInput(formString(formData, "weekStart"));
+    if (!weekStart) throw new Error("La semana no es válida.");
+    let repeatUntil: Date | null = null;
+    if (formString(formData, "scope") === "repeat") {
+      repeatUntil = parseDateInput(formString(formData, "repeatUntil"));
+      if (!repeatUntil) throw new Error("Indicá hasta qué fecha se repite la semana.");
+    }
+    const r = await saveEmployeeWeek({
+      employeeId,
+      weekStart,
+      days: parseWeekDays(formString(formData, "days")),
+      repeatUntil,
+    });
+    const saved = [
+      repeatUntil
+        ? `Semana guardada y repetida hasta el ${formatDate(repeatUntil)}`
+        : "Semana guardada",
+      r.keptManual > 0 ? `Días cambiados a mano que se respetaron: ${r.keptManual}` : null,
+      attendanceNotice(r.attendanceDates),
+    ];
+    target = weekUrl(employeeId, weekStart, saved.filter(Boolean).join(". "));
+  } catch (e) {
+    return errorState(e);
+  }
+  revalidatePath("/planning");
+  revalidatePath("/attendance");
+  redirect(target);
+}
+
+export async function moveRestDayAction(
+  _prev: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  let target: string;
+  try {
+    await requireAdmin();
+    const employeeId = formString(formData, "employeeId");
+    const from = parseDateInput(formString(formData, "from"));
+    const to = parseDateInput(formString(formData, "to"));
+    if (!from || !to) throw new Error("Elegí el franco y el nuevo día.");
+    const r = await moveRestDay({ employeeId, from, to });
+    const saved = [
+      `Franco movido del ${formatDate(from)} al ${formatDate(to)}`,
+      r.streak > 6 ? `Ojo: queda con ${r.streak} días seguidos de trabajo` : null,
+      attendanceNotice(r.attendanceDates),
+    ]
+      .filter(Boolean)
+      .join(". ");
+    const month = Number(formString(formData, "month"));
+    const year = Number(formString(formData, "year"));
+    const branchFilter = formString(formData, "branchFilter") || undefined;
+    target =
+      month && year
+        ? `${planningUrl(month, year, branchFilter)}&saved=${encodeURIComponent(saved)}`
+        : weekUrl(employeeId, from, saved);
+  } catch (e) {
+    return errorState(e);
+  }
+  revalidatePath("/planning");
+  revalidatePath("/attendance");
+  redirect(target);
 }
 
 // ── 5. Trueque de francos (desde Asistencia o desde Planificación) ───────────

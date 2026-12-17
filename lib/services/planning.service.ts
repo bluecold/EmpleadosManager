@@ -510,6 +510,8 @@ export async function generateMonthlyPlanFromSchedules(params: {
   year: number;
   branchId?: string;
   overwriteExisting?: boolean;
+  /** Con `overwriteExisting`: reemplaza también las excepciones cargadas a mano. */
+  includeManual?: boolean;
 }) {
   const dates = monthDatesUTC(params.month, params.year);
   const start = dates[0];
@@ -609,6 +611,7 @@ export async function generateMonthlyPlanFromSchedules(params: {
       await tx.plannedShift.deleteMany({
         where: {
           date: { gte: start, lte: end },
+          ...(params.includeManual ? {} : { manual: false }),
           ...(params.branchId ? { employee: { branchId: params.branchId } } : {}),
         },
       });
@@ -640,6 +643,8 @@ export async function assignEmployeeMonthRotation(params: {
   endTime: string | null;
   dailyHours: string;
   restWeekday: number;
+  /** Reemplaza también las excepciones cargadas a mano. */
+  includeManual?: boolean;
 }) {
   const h = Number(params.dailyHours);
   if (!Number.isFinite(h) || h <= 0 || h > 24) {
@@ -702,17 +707,20 @@ export async function assignEmployeeMonthRotation(params: {
     });
   }
 
-  await prisma.$transaction(async (tx) => {
+  const daysPlanned = await prisma.$transaction(async (tx) => {
     await tx.plannedShift.deleteMany({
-      where: { employeeId: emp.id, date: { gte: start, lte: end } },
+      where: {
+        employeeId: emp.id,
+        date: { gte: start, lte: end },
+        ...(params.includeManual ? {} : { manual: false }),
+      },
     });
-    if (rows.length > 0) {
-      await tx.plannedShift.createMany({ data: rows });
-    }
+    const res = await tx.plannedShift.createMany({ data: rows, skipDuplicates: true });
+    return res.count;
   });
 
   invalidateCache("planning", "attendance");
-  return { daysPlanned: rows.length };
+  return { daysPlanned, keptManual: rows.length - daysPlanned };
 }
 
 /** Copia el patrón semanal de cada empleado desde el mes anterior (respetando días de la semana). */
@@ -730,7 +738,8 @@ export async function copyPreviousMonthPlan(params: {
     where: {
       date: { gte: prevDates[0], lte: prevDates[prevDates.length - 1] },
     },
-    orderBy: { date: "desc" },
+    // Primero la rutina: una excepción solo se usa si no hay otro dato de ese día.
+    orderBy: [{ manual: "asc" }, { date: "desc" }],
   });
   if (prevShifts.length === 0) {
     throw new Error("El mes anterior no tiene planificación cargada para copiar.");
@@ -784,7 +793,9 @@ export async function copyPreviousMonthPlan(params: {
   let created = 0;
   await prisma.$transaction(async (tx) => {
     if (params.overwriteExisting) {
-      await tx.plannedShift.deleteMany({ where: { date: { gte: start, lte: end } } });
+      await tx.plannedShift.deleteMany({
+        where: { date: { gte: start, lte: end }, manual: false },
+      });
     }
     if (rows.length > 0) {
       const res = await tx.plannedShift.createMany({
@@ -842,6 +853,7 @@ export async function upsertPlannedShiftCell(params: {
       startTime: isWork ? params.startTime : null,
       endTime: isWork ? params.endTime : null,
       plannedHours: hours,
+      manual: true,
       notes: params.notes,
     },
     update: {
@@ -851,6 +863,7 @@ export async function upsertPlannedShiftCell(params: {
       startTime: isWork ? params.startTime : null,
       endTime: isWork ? params.endTime : null,
       plannedHours: hours,
+      manual: true,
       notes: params.notes,
     },
   });
@@ -1014,6 +1027,7 @@ export async function swapEmployeeRestDays(params: {
         startTime: startOnA,
         endTime: endOnA,
         plannedHours: hoursOnA,
+        manual: true,
         notes: noteForA,
       },
       update: {
@@ -1023,6 +1037,7 @@ export async function swapEmployeeRestDays(params: {
         startTime: startOnA,
         endTime: endOnA,
         plannedHours: hoursOnA,
+        manual: true,
         notes: noteForA,
       },
     });
@@ -1034,6 +1049,7 @@ export async function swapEmployeeRestDays(params: {
         date: params.dateA,
         status: "day_off",
         plannedHours: "0.00",
+        manual: true,
         notes: noteForB,
       },
       update: {
@@ -1042,6 +1058,7 @@ export async function swapEmployeeRestDays(params: {
         startTime: null,
         endTime: null,
         plannedHours: "0.00",
+        manual: true,
         notes: noteForB,
       },
     });
@@ -1059,6 +1076,7 @@ export async function swapEmployeeRestDays(params: {
           startTime: startOnB,
           endTime: endOnB,
           plannedHours: hoursOnB,
+          manual: true,
           notes: noteForB,
         },
         update: {
@@ -1068,6 +1086,7 @@ export async function swapEmployeeRestDays(params: {
           startTime: startOnB,
           endTime: endOnB,
           plannedHours: hoursOnB,
+          manual: true,
           notes: noteForB,
         },
       });
@@ -1079,6 +1098,7 @@ export async function swapEmployeeRestDays(params: {
           date: params.dateB,
           status: "day_off",
           plannedHours: "0.00",
+          manual: true,
           notes: noteForA,
         },
         update: {
@@ -1087,6 +1107,7 @@ export async function swapEmployeeRestDays(params: {
           startTime: null,
           endTime: null,
           plannedHours: "0.00",
+          manual: true,
           notes: noteForA,
         },
       });

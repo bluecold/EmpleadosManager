@@ -20,6 +20,7 @@ const ORDERED_DAYS = [1, 2, 3, 4, 5, 6, 0] as const; // Lun..Dom
 
 type DayRow = {
   work: boolean;
+  label: string;
   hours: string;
   start: string;
   end: string;
@@ -31,6 +32,7 @@ function buildMonFriState(hours: string, endHour: string): Record<number, DayRow
     const isWeekday = d >= 1 && d <= 5;
     out[d] = {
       work: isWeekday,
+      label: "",
       hours: isWeekday ? hours : "0",
       start: isWeekday ? "09:00" : "",
       end: isWeekday ? endHour : "",
@@ -39,14 +41,26 @@ function buildMonFriState(hours: string, endHour: string): Record<number, DayRow
   return out;
 }
 
+export interface ShiftOption {
+  id: string;
+  name: string;
+  startTime: string;
+  endTime: string;
+  hours: string;
+  daysOfWeek: number[];
+}
+
 export function WorkScheduleForm({
   employeeId,
   defaultRole,
   todayISO,
+  shifts,
 }: {
   employeeId: string;
   defaultRole: "vendedor" | "administrativo";
   todayISO: string;
+  /** Franjas de la sucursal del empleado. */
+  shifts: ShiftOption[];
 }) {
   const action = upsertWorkScheduleAction.bind(null, employeeId);
   const [state, formAction, pending] = useActionState(action, null);
@@ -125,6 +139,29 @@ export function WorkScheduleForm({
     }
   }
 
+  /** Semana de 6 días con turnos mezclados, para ajustar día por día. */
+  function applyMixedPreset() {
+    setKind("fixed_weekly");
+    setDailyHours("7");
+    setShiftLabel("");
+    const next: Record<number, DayRow> = {
+      0: { work: false, label: "", hours: "0", start: "", end: "" },
+    };
+    for (let d = 1; d <= 6; d++) {
+      const morning = d <= 3;
+      const usable = shifts.filter((s) => s.daysOfWeek.includes(d));
+      const shift = morning ? usable[0] : (usable[1] ?? usable[0]);
+      next[d] = {
+        work: true,
+        label: shift?.name ?? (morning ? "Mañana" : "Tarde"),
+        hours: shift?.hours ?? "7",
+        start: shift?.startTime ?? (morning ? "10:00" : "15:00"),
+        end: shift?.endTime ?? (morning ? "17:00" : "22:00"),
+      };
+    }
+    setDays(next);
+  }
+
   function updateDay(d: number, patch: Partial<DayRow>) {
     setDays((prev) => ({
       ...prev,
@@ -188,6 +225,9 @@ export function WorkScheduleForm({
         >
           Vendedor 6×1 (4 hs)
         </Button>
+        <Button type="button" variant="outline" size="sm" onClick={applyMixedPreset}>
+          Turnos mezclados (Mañana y Tarde)
+        </Button>
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -215,8 +255,8 @@ export function WorkScheduleForm({
               setKind(e.target.value as "fixed_weekly" | "rotating_6x1")
             }
           >
-            <option value="rotating_6x1">Rotativo 6×1 (Vendedores)</option>
-            <option value="fixed_weekly">Días fijos por semana (Lun–Dom)</option>
+            <option value="rotating_6x1">Mismo turno toda la semana (6×1)</option>
+            <option value="fixed_weekly">Semana a medida (turno de cada día)</option>
           </Select>
         </div>
 
@@ -296,7 +336,7 @@ export function WorkScheduleForm({
               return (
                 <div
                   key={d}
-                  className="grid items-center gap-2 rounded-lg border border-border/70 bg-card px-3 py-2 sm:grid-cols-[130px_1fr_1fr_100px]"
+                  className="grid items-center gap-2 rounded-lg border border-border/70 bg-card px-3 py-2 sm:grid-cols-[130px_1.3fr_1fr_1fr_100px]"
                 >
                   <label className="flex cursor-pointer items-center gap-2 text-sm font-medium">
                     <input
@@ -317,6 +357,37 @@ export function WorkScheduleForm({
                     />
                     {UTC_WEEKDAY_LABELS[d]}
                   </label>
+                  <div>
+                    <Input
+                      name={`day_${d}_label`}
+                      list={`ws-shifts-${d}`}
+                      disabled={!row.work}
+                      value={row.label}
+                      onChange={(e) => {
+                        const shift = shifts.find((s) => s.name === e.target.value);
+                        updateDay(
+                          d,
+                          shift
+                            ? {
+                                label: shift.name,
+                                start: shift.startTime,
+                                end: shift.endTime,
+                                hours: shift.hours,
+                              }
+                            : { label: e.target.value },
+                        );
+                      }}
+                      placeholder={shiftLabel || "Turno"}
+                      aria-label={`Turno ${UTC_WEEKDAY_LABELS[d]}`}
+                    />
+                    <datalist id={`ws-shifts-${d}`}>
+                      {shifts
+                        .filter((s) => s.daysOfWeek.includes(d))
+                        .map((s) => (
+                          <option key={s.id} value={s.name} />
+                        ))}
+                    </datalist>
+                  </div>
                   <Input
                     type="time"
                     name={`day_${d}_start`}

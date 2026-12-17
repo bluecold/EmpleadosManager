@@ -61,7 +61,10 @@ import {
 import { formatAmountInput, formatARS } from "@/lib/money";
 import { listBranches } from "@/lib/services/branches.service";
 import { getEmployee } from "@/lib/services/employees.service";
-import { getEmployeeCompensatoryBalance } from "@/lib/services/planning.service";
+import {
+  getEmployeeCompensatoryBalance,
+  listBranchShiftTemplates,
+} from "@/lib/services/planning.service";
 import { whatsappLink } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
@@ -82,7 +85,11 @@ function summarizeSchedulePattern(s: {
   const pat = normalizeWeeklyPattern(s.weeklyPattern, s.dailyHours.toString());
   const parts = [1, 2, 3, 4, 5, 6, 0]
     .filter((d) => pat[String(d)]?.work)
-    .map((d) => `${UTC_WEEKDAY_SHORT[d]} ${formatAmountInput(pat[String(d)].hours)}h`);
+    .map((d) => {
+      const day = pat[String(d)];
+      const label = day.shiftLabel ? ` ${day.shiftLabel}` : "";
+      return `${UTC_WEEKDAY_SHORT[d]}${label} ${formatAmountInput(day.hours)}h`;
+    });
   return parts.length > 0 ? parts.join(" · ") : "Sin días asignados";
 }
 
@@ -102,6 +109,7 @@ export default async function EmployeeDetailPage({
     getEmployeeCompensatoryBalance(id),
   ]);
   if (!employee) notFound();
+  const shiftTemplates = await listBranchShiftTemplates(employee.branchId);
 
   const today = todayDbDate();
   const todayISO = toDateInputValue(today);
@@ -233,6 +241,14 @@ export default async function EmployeeDetailPage({
             employeeId={employee.id}
             defaultRole={employee.role}
             todayISO={todayISO}
+            shifts={shiftTemplates.map((t) => ({
+              id: t.id,
+              name: t.name,
+              startTime: t.startTime,
+              endTime: t.endTime,
+              hours: String(Number(t.hours.toString())).replace(".", ","),
+              daysOfWeek: t.daysOfWeek,
+            }))}
           />
 
           {employee.workSchedules.length === 0 ? (

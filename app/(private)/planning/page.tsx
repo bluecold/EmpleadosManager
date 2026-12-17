@@ -137,6 +137,7 @@ export default async function MonthlyPlanningPage({
       startTime: s.startTime,
       endTime: s.endTime,
       plannedHours: s.plannedHours.toString(),
+      manual: s.manual,
       notes: s.notes,
     });
   }
@@ -157,6 +158,9 @@ export default async function MonthlyPlanningPage({
     `/planning?month=${m}&year=${y}${branchFilter ? `&branch=${branchFilter}` : ""}`;
 
   const firstISO = toDateInputValue(ctx.dates[0]);
+  // Al entrar desde el nombre: la semana de hoy si se ve el mes actual; si no, la primera.
+  const isCurrentMonth = today.getUTCMonth() + 1 === month && today.getUTCFullYear() === year;
+  const weekAnchorISO = isCurrentMonth ? toDateInputValue(today) : firstISO;
 
   return (
     <div className="mx-auto max-w-[1440px] space-y-5">
@@ -290,6 +294,14 @@ export default async function MonthlyPlanningPage({
                 />
                 Reemplazar
               </label>
+              <label className="flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground">
+                <input
+                  type="checkbox"
+                  name="includeManual"
+                  className="size-3.5 accent-primary"
+                />
+                incluso cambios a mano
+              </label>
               <Button type="submit" variant="secondary" size="sm">
                 <Sparkles className="size-3.5" aria-hidden="true" /> Autocompletar por
                 régimen
@@ -399,8 +411,8 @@ export default async function MonthlyPlanningPage({
                 empleados)
               </CardTitle>
               <CardDescription>
-                Hacé clic en cualquier día para cambiar turno, marcar franco o asignar
-                cobertura en otra sucursal (las coberturas externas se destacan en azul).
+                Hacé clic en el <strong>nombre</strong> para editar su semana completa, o en
+                un día para cambiar ese turno, mover un franco o asignar otra sucursal.
               </CardDescription>
             </div>
             <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
@@ -416,6 +428,8 @@ export default async function MonthlyPlanningPage({
                 FR
               </span>
               Franco
+              <span className="size-1.5 rounded-full bg-primary" aria-hidden="true" />
+              Cambio a mano
             </div>
           </div>
         </CardHeader>
@@ -479,7 +493,8 @@ export default async function MonthlyPlanningPage({
                           <EmployeeAvatar name={emp.fullName} size="sm" />
                           <div className="min-w-0">
                             <Link
-                              href={`/employees/${emp.id}#schedule`}
+                              href={`/planning/week?employee=${emp.id}&date=${weekAnchorISO}`}
+                              title="Editar la semana"
                               className="block truncate text-xs font-semibold hover:text-primary hover:underline"
                             >
                               {emp.fullName}

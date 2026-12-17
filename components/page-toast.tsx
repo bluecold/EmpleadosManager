@@ -36,7 +36,7 @@ export function PageToast({
 
     const timers: ReturnType<typeof setTimeout>[] = [];
     if (saved) {
-      timers.push(setTimeout(() => setShowSaved(false), 4500));
+      timers.push(setTimeout(() => setShowSaved(false), saved.length > 70 ? 12_000 : 4500));
     }
     if (error) {
       timers.push(setTimeout(() => setShowError(false), 7500));

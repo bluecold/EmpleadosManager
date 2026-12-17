@@ -2,7 +2,8 @@
 
 import { useActionState, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { Loader2, Wand2, X } from "lucide-react";
+import { CalendarRange, Loader2, Wand2, X } from "lucide-react";
+import Link from "next/link";
 
 import {
   assignMonthRotationAction,
@@ -16,6 +17,7 @@ import { UTC_WEEKDAY_LABELS } from "@/lib/labels";
 import { cn } from "@/lib/utils";
 import { FormError } from "./form-error";
 import { keepFormValues } from "./keep-form-values";
+import { MoveRestForm } from "./move-rest-form";
 
 export interface BranchWithTemplatesOption {
   id: string;
@@ -235,6 +237,11 @@ export function MonthlySellerRotationForm({
           </div>
         </div>
 
+        <label className="flex cursor-pointer items-center gap-1.5 pb-2 text-xs text-muted-foreground">
+          <input type="checkbox" name="includeManual" className="size-3.5 accent-primary" />
+          Reemplazar también los cambios a mano
+        </label>
+
         <Button type="submit" size="sm" disabled={pending || list.length === 0}>
           {pending ? (
             <>
@@ -259,6 +266,8 @@ export interface PlannedCellData {
   startTime: string | null;
   endTime: string | null;
   plannedHours: string;
+  /** Excepción cargada a mano: las herramientas masivas la respetan. */
+  manual: boolean;
   notes: string | null;
 }
 
@@ -357,11 +366,17 @@ export function InteractivePlanningCell({
         onClick={() => setOpen(true)}
         title={titleText}
         className={cn(
-          "w-full cursor-pointer rounded border px-1 py-1 text-center font-mono text-[10px] font-semibold leading-tight transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40",
+          "relative w-full cursor-pointer rounded border px-1 py-1 text-center font-mono text-[10px] font-semibold leading-tight transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40",
           pillClass,
           isSunday && !cell && "bg-amber-50/40",
         )}
       >
+        {cell?.manual && (
+          <span
+            className="absolute right-0.5 top-0.5 size-1.5 rounded-full bg-primary"
+            aria-hidden="true"
+          />
+        )}
         <span className="block truncate">{pillText}</span>
         {isOtherBranch && cell?.status === "work" && (
           <span className="block truncate font-sans text-[9px] font-medium text-sky-700">
@@ -387,7 +402,10 @@ export function InteractivePlanningCell({
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <h3 className="text-base font-semibold">{employee.fullName}</h3>
-                    <p className="text-xs text-muted-foreground">{dateLabel}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {dateLabel}
+                      {cell?.manual && " · cambio a mano"}
+                    </p>
                   </div>
                   <button
                     type="button"
@@ -398,6 +416,23 @@ export function InteractivePlanningCell({
                     <X className="size-4" aria-hidden="true" />
                   </button>
                 </div>
+
+                <Link
+                  href={`/planning/week?employee=${employee.id}&date=${dateISO}`}
+                  className="mt-3 inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline"
+                >
+                  <CalendarRange className="size-4" aria-hidden="true" /> Editar toda la semana
+                </Link>
+
+                {cell?.status === "day_off" && (
+                  <div className="mt-3 rounded-lg border border-border/80 bg-slate-50/60 p-3">
+                    <MoveRestForm
+                      employeeId={employee.id}
+                      restDays={[{ dateISO, label: dateLabel }]}
+                      month={{ month, year, branch: branchFilter }}
+                    />
+                  </div>
+                )}
 
                 <form {...keepFormValues(formAction)} className="mt-4 space-y-3.5">
                   <input type="hidden" name="month" value={month} />
