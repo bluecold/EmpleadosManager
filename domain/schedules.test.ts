@@ -228,5 +228,19 @@ describe("domain/schedules — alertas de cobertura mensual", () => {
       { employeeId: "e1", employeeName: "Lucas Fernández", maxStreak: 8 },
     ]);
     expect(analysis.uncoveredDates.length).toBe(31 - 8);
+
+    // De vacaciones 3 de esos días: no cubre la sucursal y se corta la racha.
+    const first = shifts[0].date;
+    const withVacation = analyzeBranchMonthCoverage({
+      month: 5,
+      year: 2026,
+      branchId: "b1",
+      shifts,
+      vacations: [
+        { employeeId: "e1", startDate: first, endDate: new Date(first.getTime() + 2 * 86_400_000) },
+      ],
+    });
+    expect(withVacation.consecutiveWorkAlerts).toEqual([]);
+    expect(withVacation.uncoveredDates.length).toBe(31 - 5);
   });
 });

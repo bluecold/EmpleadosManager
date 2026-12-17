@@ -23,6 +23,14 @@ describe("parseArAmount", () => {
     expect(parseArAmount("1.250.000")).toBe("1250000");
   });
 
+  it("rechaza formatos ambiguos en vez de guardar otro importe", () => {
+    for (const raw of ["1,500.50", "1.50,5", "12345.678", "1.2.3"]) {
+      expect(parseArAmount(raw)).toBeNull();
+    }
+    expect(parseArAmount("0.125")).toBe("0.125");
+    expect(parseArAmount("1.500,50")).toBe("1500.50");
+  });
+
   it("rechaza vacíos, negativos y basura", () => {
     expect(parseArAmount("")).toBeNull();
     expect(parseArAmount("-100")).toBeNull();

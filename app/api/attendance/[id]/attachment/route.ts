@@ -1,3 +1,4 @@
+import { contentDisposition } from "@/lib/content-disposition";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
@@ -44,11 +45,10 @@ export async function GET(
   try {
     const blob = await downloadAttendanceAttachment(record.attachmentPath);
     const buffer = await blob.arrayBuffer();
-    const safeName = (record.attachmentName || "adjunto").replace(/["\r\n]/g, "_");
     return new NextResponse(new Uint8Array(buffer), {
       headers: {
         "Content-Type": blob.type || "application/octet-stream",
-        "Content-Disposition": `inline; filename="${safeName}"`,
+        "Content-Disposition": contentDisposition("inline", record.attachmentName || "adjunto"),
         "Cache-Control": "private, no-store",
       },
     });

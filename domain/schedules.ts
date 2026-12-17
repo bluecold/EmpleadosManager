@@ -300,13 +300,22 @@ export function analyzeBranchMonthCoverage(params: {
   year: number;
   branchId: string;
   shifts: PlannedShiftForAnalysis[];
+  /** Un turno planificado durante las vacaciones no cubre la sucursal ni suma racha. */
+  vacations?: { employeeId: string; startDate: Date; endDate: Date }[];
   ignoreWeekends?: boolean;
 }): CoverageAnalysis {
+  const workShifts = params.shifts.filter(
+    (s) =>
+      s.status === "work" &&
+      !params.vacations?.some(
+        (v) => v.employeeId === s.employeeId && s.date >= v.startDate && s.date <= v.endDate,
+      ),
+  );
   const daysInMonth = new Date(Date.UTC(params.year, params.month, 0)).getUTCDate();
   const branchWorkDates = new Set<string>();
 
-  for (const s of params.shifts) {
-    if (s.branchId === params.branchId && s.status === "work") {
+  for (const s of workShifts) {
+    if (s.branchId === params.branchId) {
       branchWorkDates.add(s.date.toISOString().slice(0, 10));
     }
   }
@@ -322,8 +331,7 @@ export function analyzeBranchMonthCoverage(params: {
 
   // Racha de días trabajados consecutivos por empleado (en cualquier sucursal)
   const byEmp = new Map<string, { name: string; workIsoSet: Set<string> }>();
-  for (const s of params.shifts) {
-    if (s.status !== "work") continue;
+  for (const s of workShifts) {
     const cur = byEmp.get(s.employeeId) ?? {
       name: s.employeeName,
       workIsoSet: new Set<string>(),

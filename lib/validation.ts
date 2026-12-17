@@ -13,20 +13,19 @@ export function parseArAmount(raw: string | null | undefined): string | null {
   const hasDot = s.includes(".");
   const hasComma = s.includes(",");
 
+  // Ante un formato ambiguo se rechaza: es preferible el error a guardar otro monto.
   if (hasDot && hasComma) {
     // 1.234.567,89 → se quitan los puntos de miles, coma → punto decimal
+    if (!/^\d{1,3}(\.\d{3})+,\d+$/.test(s)) return null; // ej. 1,500.50
     s = s.replace(/\./g, "").replace(",", ".");
   } else if (hasComma) {
     // 1234567,89
     if (s.split(",").length !== 2) return null;
     s = s.replace(",", ".");
   } else if (hasDot) {
-    // "8.33" (decimal) vs "1.234.567" (miles): si hay un solo punto seguido
-    // de 1-2 dígitos al final → decimal; si son grupos de 3 → miles.
-    const parts = s.split(".");
-    const isThousands =
-      parts.length > 2 || (parts.length === 2 && parts[1].length === 3);
-    if (isThousands) s = s.replace(/\./g, "");
+    // "1.234.567" (miles, grupos de 3) vs "8.33" o "0.125" (decimal)
+    if (/^[1-9]\d{0,2}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, "");
+    else if (!/^(0\.\d+|\d+\.(\d{1,2}|\d{4,}))$/.test(s)) return null;
   }
 
   if (!/^\d+(\.\d+)?$/.test(s)) return null;

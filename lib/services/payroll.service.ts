@@ -708,13 +708,17 @@ function paymentStatusFor(net: string, paidCash: string, paidTransfer: string) {
   return "partial" as const;
 }
 
-async function assertClosedItem(payrollId: string, itemId: string) {
-  const payroll = await prisma.payroll.findUnique({ where: { id: payrollId } });
+async function assertClosedItem(
+  payrollId: string,
+  itemId: string,
+  db: Prisma.TransactionClient = prisma,
+) {
+  const payroll = await db.payroll.findUnique({ where: { id: payrollId } });
   if (!payroll) throw new Error("La liquidación no existe.");
   if (payroll.status !== "closed") {
     throw new Error("Primero cerrá la liquidación para registrar pagos.");
   }
-  const item = await prisma.payrollItem.findUnique({
+  const item = await db.payrollItem.findUnique({
     where: { id: itemId },
     include: {
       employee: { select: { preferredPaymentMethod: true, fullName: true } },
@@ -726,13 +730,22 @@ async function assertClosedItem(payrollId: string, itemId: string) {
   return item;
 }
 
+/** Bloquea el ítem: dos pagos simultáneos se procesan de a uno, con saldo al día. */
+async function lockClosedItem(
+  tx: Prisma.TransactionClient,
+  payrollId: string,
+  itemId: string,
+) {
+  await tx.$queryRaw`SELECT id FROM payroll_items WHERE id = ${itemId}::uuid FOR UPDATE`;
+  return assertClosedItem(payrollId, itemId, tx);
+}
+
 export async function registerPayment(
   payrollId: string,
   itemId: string,
   delta: { cash: string; transfer: string },
   notes: string | null = null,
 ) {
-  const item = await assertClosedItem(payrollId, itemId);
   const cashDelta = Number(delta.cash);
   const transferDelta = Number(delta.transfer);
   if (
@@ -746,21 +759,22 @@ export async function registerPayment(
   if (cashDelta === 0 && transferDelta === 0) {
     throw new Error("Indicá un monto mayor a 0 en efectivo o transferencia.");
   }
-  const newCash = sumMoneyStrings([item.paidCash.toString(), delta.cash]);
-  const newTransfer = sumMoneyStrings([
-    item.paidTransfer.toString(),
-    delta.transfer,
-  ]);
-  const paidTotal = Number(sumMoneyStrings([newCash, newTransfer]));
-  const net = Number(item.netTotal.toString());
-  if (net > 0 && paidTotal > net) {
-    const remaining = sumMoneyStrings([
-      item.netTotal.toString(),
-      `-${sumMoneyStrings([item.paidCash.toString(), item.paidTransfer.toString()])}`,
-    ]);
-    throw new Error(`El pago supera el neto a cobrar. Restan ${remaining} ARS.`);
-  }
   const result = await prisma.$transaction(async (tx) => {
+    const item = await lockClosedItem(tx, payrollId, itemId);
+    const newCash = sumMoneyStrings([item.paidCash.toString(), delta.cash]);
+    const newTransfer = sumMoneyStrings([
+      item.paidTransfer.toString(),
+      delta.transfer,
+    ]);
+    const paidTotal = Number(sumMoneyStrings([newCash, newTransfer]));
+    const net = Number(item.netTotal.toString());
+    if (net > 0 && paidTotal > net) {
+      const remaining = sumMoneyStrings([
+        item.netTotal.toString(),
+        `-${sumMoneyStrings([item.paidCash.toString(), item.paidTransfer.toString()])}`,
+      ]);
+      throw new Error(`El pago supera el neto a cobrar. Restan ${remaining} ARS.`);
+    }
     const updated = await tx.payrollItem.update({
       where: { id: itemId },
       data: {
@@ -782,7 +796,7 @@ export async function registerPayment(
       },
     });
     return updated;
-  });
+  }, TX_OPTIONS);
   invalidateCache("payroll");
   return result;
 }
@@ -793,7 +807,6 @@ export async function reversePayment(
   delta: { cash: string; transfer: string },
   notes: string,
 ) {
-  const item = await assertClosedItem(payrollId, itemId);
   const cleanNotes = notes.trim();
   if (!cleanNotes) {
     throw new Error("Indicá el motivo de la anulación o corrección.");
@@ -814,23 +827,24 @@ export async function reversePayment(
     );
   }
 
-  const newCash = sumMoneyStrings([item.paidCash.toString(), `-${delta.cash}`]);
-  const newTransfer = sumMoneyStrings([
-    item.paidTransfer.toString(),
-    `-${delta.transfer}`,
-  ]);
-  if (Number(newCash) < 0) {
-    throw new Error(
-      `No podés anular más efectivo del pagado (${item.paidCash.toString()} ARS).`,
-    );
-  }
-  if (Number(newTransfer) < 0) {
-    throw new Error(
-      `No podés anular más transferencia de la pagada (${item.paidTransfer.toString()} ARS).`,
-    );
-  }
-
   const result = await prisma.$transaction(async (tx) => {
+    const item = await lockClosedItem(tx, payrollId, itemId);
+    const newCash = sumMoneyStrings([item.paidCash.toString(), `-${delta.cash}`]);
+    const newTransfer = sumMoneyStrings([
+      item.paidTransfer.toString(),
+      `-${delta.transfer}`,
+    ]);
+    if (Number(newCash) < 0) {
+      throw new Error(
+        `No podés anular más efectivo del pagado (${item.paidCash.toString()} ARS).`,
+      );
+    }
+    if (Number(newTransfer) < 0) {
+      throw new Error(
+        `No podés anular más transferencia de la pagada (${item.paidTransfer.toString()} ARS).`,
+      );
+    }
+
     const updated = await tx.payrollItem.update({
       where: { id: itemId },
       data: {
@@ -852,7 +866,7 @@ export async function reversePayment(
       },
     });
     return updated;
-  });
+  }, TX_OPTIONS);
   invalidateCache("payroll");
   return result;
 }

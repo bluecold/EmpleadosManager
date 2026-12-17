@@ -470,6 +470,7 @@ export async function getMonthlyPlanningContext(month: number, year: number) {
             year,
             branchId: b.id,
             ignoreWeekends: isOffice,
+            vacations,
             shifts: plannedShifts.map((s) => ({
               employeeId: s.employeeId,
               employeeName: s.employee.fullName,
