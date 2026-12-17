@@ -1,5 +1,7 @@
 import { CalendarCheck2, FileSpreadsheet, ShieldCheck } from "lucide-react";
 
+import { AppVersion } from "@/components/ui/app-version";
+import { BrandLogo } from "@/components/ui/brand-logo";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { isSupabaseConfigured } from "@/lib/env";
 import { LoginForm } from "./login-form";
@@ -44,12 +46,7 @@ export default async function LoginPage({
         />
 
         <div className="relative flex items-center gap-3">
-          <span
-            aria-hidden="true"
-            className="flex size-10 items-center justify-center rounded-xl bg-primary font-mono text-sm font-bold text-primary-foreground shadow-sm ring-1 ring-emerald-400/30"
-          >
-            EM
-          </span>
+          <BrandLogo size="lg" className="rounded-xl" />
           <div>
             <p className="text-base font-semibold tracking-tight text-white">
               EmpleadosManager
@@ -110,12 +107,7 @@ export default async function LoginPage({
       <section className="flex flex-col items-center justify-center bg-background p-5 sm:p-8 lg:col-span-5">
         <div className="w-full max-w-sm space-y-6">
           <div className="flex items-center gap-3 lg:hidden">
-            <span
-              aria-hidden="true"
-              className="flex size-10 items-center justify-center rounded-xl bg-primary font-mono text-sm font-bold text-primary-foreground shadow-xs"
-            >
-              EM
-            </span>
+            <BrandLogo size="lg" className="rounded-xl" />
             <div>
               <p className="text-base font-semibold tracking-tight text-foreground">
                 EmpleadosManager
@@ -140,6 +132,7 @@ export default async function LoginPage({
               </p>
             </CardContent>
           </Card>
+          <AppVersion className="text-center text-muted-foreground" />
         </div>
       </section>
     </main>

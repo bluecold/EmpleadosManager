@@ -101,9 +101,9 @@ export function MonthlySellerRotationForm({
 
       <FormError message={state && !state.ok ? state.error : null} />
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
-        <div className="space-y-1 lg:col-span-2">
-          <Label htmlFor="rot-emp" className="text-xs">
+      <div className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-12">
+        <div className="space-y-1 lg:col-span-3">
+          <Label htmlFor="rot-emp" className="block truncate text-xs">
             Empleado (6×1) *
           </Label>
           <Select
@@ -121,8 +121,8 @@ export function MonthlySellerRotationForm({
           </Select>
         </div>
 
-        <div className="space-y-1">
-          <Label htmlFor="rot-branch" className="text-xs">
+        <div className="space-y-1 lg:col-span-2">
+          <Label htmlFor="rot-branch" className="block truncate text-xs">
             Sucursal del mes *
           </Label>
           <Select
@@ -140,9 +140,9 @@ export function MonthlySellerRotationForm({
           </Select>
         </div>
 
-        <div className="space-y-1">
-          <Label htmlFor="rot-tpl" className="text-xs">
-            Franja rápida del local
+        <div className="space-y-1 lg:col-span-2">
+          <Label htmlFor="rot-tpl" className="block truncate text-xs">
+            Franja del local
           </Label>
           <Select
             id="rot-tpl"
@@ -160,9 +160,9 @@ export function MonthlySellerRotationForm({
           </Select>
         </div>
 
-        <div className="space-y-1">
-          <Label htmlFor="rot-rest" className="text-xs">
-            Franco semanal del mes *
+        <div className="space-y-1 lg:col-span-3">
+          <Label htmlFor="rot-rest" className="block truncate text-xs">
+            Franco semanal *
           </Label>
           <Select
             id="rot-rest"
@@ -180,8 +180,8 @@ export function MonthlySellerRotationForm({
           </Select>
         </div>
 
-        <div className="space-y-1">
-          <Label htmlFor="rot-hours" className="text-xs">
+        <div className="space-y-1 lg:col-span-2">
+          <Label htmlFor="rot-hours" className="block truncate text-xs">
             Horas/día *
           </Label>
           <Input

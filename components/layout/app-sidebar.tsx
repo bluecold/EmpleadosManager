@@ -21,6 +21,8 @@ import {
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
+import { AppVersion } from "@/components/ui/app-version";
+import { BrandLogo } from "@/components/ui/brand-logo";
 import { cn } from "@/lib/utils";
 import { LogoutButton } from "./logout-button";
 
@@ -92,12 +94,7 @@ function BrandLockup({
 }) {
   return (
     <div className="flex items-center gap-3">
-      <div
-        aria-hidden="true"
-        className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary font-mono text-xs font-bold tracking-tight text-primary-foreground shadow-sm ring-1 ring-emerald-400/30"
-      >
-        EM
-      </div>
+      <BrandLogo size="md" />
       <div className="min-w-0 leading-tight">
         <p className="truncate text-sm font-semibold tracking-tight text-white">
           EmpleadosManager
@@ -201,6 +198,7 @@ export function AppSidebar({
           </div>
         ) : null}
         <LogoutButton tone="dark" />
+        <AppVersion className="px-2.5 pt-2 text-sidebar-muted" />
       </div>
     </aside>
   );
@@ -234,12 +232,7 @@ export function MobileNav({
     <>
       <header className="sticky top-0 z-40 flex h-14 items-center justify-between gap-3 border-b border-sidebar-border bg-sidebar px-4 text-sidebar-foreground md:hidden">
         <div className="flex min-w-0 items-center gap-2.5">
-          <span
-            aria-hidden="true"
-            className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary font-mono text-[11px] font-bold text-primary-foreground ring-1 ring-emerald-400/30"
-          >
-            EM
-          </span>
+          <BrandLogo size="sm" />
           <div className="min-w-0">
             <p className="truncate text-sm font-semibold text-white">
               {currentItem?.label ?? "EmpleadosManager"}
@@ -344,6 +337,7 @@ export function MobileNav({
                 </p>
               ) : null}
               <LogoutButton tone="dark" />
+              <AppVersion className="px-2.5 pt-2 text-sidebar-muted" />
             </div>
           </div>
         </div>
