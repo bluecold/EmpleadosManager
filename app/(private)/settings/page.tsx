@@ -1,3 +1,8 @@
+import {
+  BackupDownloadButton,
+  ResetDataForm,
+  RestoreBackupForm,
+} from "@/components/forms/backup-forms";
 import { SettingsForm } from "@/components/forms/settings-form";
 import { PageMessages } from "@/components/page-messages";
 import {
@@ -12,6 +17,8 @@ import { formatAmountInput } from "@/lib/money";
 import { getSettings } from "@/lib/services/settings.service";
 
 export const dynamic = "force-dynamic";
+// Restaurar un respaldo grande puede tardar más que el límite habitual.
+export const maxDuration = 60;
 
 export default async function SettingsPage({
   searchParams,
@@ -54,6 +61,46 @@ export default async function SettingsPage({
               sacMonths: settings.sacMonths,
             }}
           />
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Respaldo de datos</CardTitle>
+          <CardDescription>
+            Descarga una copia completa de los datos en un archivo. Contiene sueldos y datos
+            personales: guardalo en un lugar seguro. Los certificados adjuntos no se incluyen.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <BackupDownloadButton />
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Restaurar un respaldo</CardTitle>
+          <CardDescription>
+            Reemplaza todos los datos actuales por los del archivo. Antes se descarga una copia de
+            lo que hay ahora. Los usuarios actuales conservan su acceso; los que solo estén en el
+            respaldo vuelven desactivados.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <RestoreBackupForm />
+        </CardContent>
+      </Card>
+
+      <Card className="border-destructive/40">
+        <CardHeader>
+          <CardTitle className="text-base">Borrar datos</CardTitle>
+          <CardDescription>
+            Para sacar los datos de prueba. Antes se descarga un respaldo. Siempre se conservan los
+            parámetros, los feriados y los usuarios.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <ResetDataForm />
         </CardContent>
       </Card>
     </div>

@@ -30,7 +30,7 @@
   - **Franjas horarias por sucursal** (`BranchShiftTemplate`), **régimen horario con vigencia histórica** (`EmployeeWorkSchedule`), **planificador mensual multi-sucursal** (`/planning` + `PlannedShift`), **trueque de francos entre compañeros**, **banco de horas/francos compensatorios** (`CompensatoryAdjustment` + estado `compensatory_off`) e **imputación proporcional de costo por sucursal** (`PayrollItemBranchShare`).
   - **Bono de desempeño de vendedores** (`/performance` + `domain/performance.ts` + `PerformanceConfig`, `BranchMonthlySales`, `SellerPerformanceReview`): combina Ventas de Sucursal + Ventas Individuales normalizadas por hora + Operativo/Puntualidad como `%` del sueldo devengado del mes y sincroniza de forma idempotente con `AdvanceBonus` (`performance_bonus`).
   - **Anulación y auditoría de pagos** (`PayrollPayment`), **rol Encargado de sucursal** (`branch_manager` + `/users`), **adjuntos de certificados en Storage**, **reportes históricos comparativos** y **carga rápida de feriados nacionales futuros**.
-- **Verificación actual:** `test` **103/103** (19 archivos) ✅ · `typecheck` ✅ · `lint` ✅ · Supabase Advisors (0 `ERROR` de seguridad, RLS en 20/20 tablas) ✅.
+- **Verificación actual:** `test` **108/108** (20 archivos) ✅ · `typecheck` ✅ · `lint` ✅ · Supabase Advisors (0 `ERROR` de seguridad, RLS en 20/20 tablas) ✅.
 
 ---
 
@@ -89,6 +89,10 @@ No hay usuarios-empleados: el personal liquidado **no** inicia sesión en la app
   actualiza el borrador y no cierra hasta que se revise.
 - **Accesos:** una cuenta sin perfil en `app_users` no entra. Solo la primera cuenta, cuando
   no hay administradores, queda registrada como `admin`.
+- **Respaldo (`/settings`, `lib/services/backup.service.ts`):** copia de las 20 tablas en `.json.gz`,
+  sin certificados adjuntos (quedan en Storage). Borrar y restaurar descargan antes una copia y corren
+  en una transacción. Nunca borran usuarios ni cambian sus permisos; los que solo están en el respaldo
+  vuelven desactivados. Todo modelo nuevo de Prisma debe sumarse a las listas del servicio (hay un test).
 - Idioma/formatos: interfaz 100% es-AR, moneda ARS `$ 1.234.567,89`, fechas
   `DD/MM/YYYY` y tipografía monoespaciada `JetBrains Mono` (`tabular-nums`) en importes.
 
@@ -136,7 +140,7 @@ No hay `tailwind.config` (Tailwind v4 por CSS: `@theme inline` en `app/globals.c
 
 Monolito Next.js por capas: `domain/` (lógica pura) ← `lib/services/` (Prisma + caché
 tipado + Storage) ← `actions/` (Server Actions con auth/RBAC y PRG) ← `app/(private)/`
-(Server Components con queries en paralelo) + 3 Route Handlers binarios (`/api/*`).
+(Server Components con queries en paralelo) + 4 Route Handlers binarios (`/api/*`).
 
 ```
 app/
@@ -157,12 +161,13 @@ app/
     employees/                listado · /new · /[id] legajo, régimen horario histórico, banco compensatorio, aumentos
     branches/                 sucursales/oficina + franjas horarias (plantillas 1 clic)
     holidays/                 calendario anual + importador nacional AR
-    settings/                 parámetros globales (singleton)
+    settings/                 parámetros globales (singleton), respaldo, restauración y borrado de datos
     users/                    ABM perfiles admin / branch_manager
   api/
     attendance/[id]/attachment/route.ts
     payroll/[id]/items/[itemId]/pdf/route.ts
     reports/export/route.ts
+    backup/route.ts           respaldo completo .json.gz (solo admin)
 
 domain/                       lógica PURA (sin DB/UI), 100% testeada con Vitest
   payroll.ts                  motor de liquidación en centavos BigInt
@@ -206,13 +211,13 @@ PostgreSQL (**20 tablas en `public`**, todas con **RLS habilitado** y `REVOKE AL
 |---|---|---|
 | Fases 1–6 + Hardening + Post-MVP | 62 (11 archivos) | ✅ |
 | Rediseño UI + Horarios, Planificador, Banco y Prorrateo | 70 (12 archivos) | ✅ |
-| Desempeño + correcciones de permisos, SAC y meses cerrados | **103 (19 archivos)** | ✅ `npm test` · `npm run typecheck` · `npm run lint` |
+| Desempeño + correcciones de permisos, SAC y meses cerrados | **108 (20 archivos)** | ✅ `npm test` · `npm run typecheck` · `npm run lint` |
 
-**Archivos de test (19 archivos, 103 tests):**
+**Archivos de test (20 archivos, 108 tests):**
 `domain/payroll.test.ts` (23) · `domain/performance.test.ts` (5) · `domain/periods.test.ts` (5) · `domain/week-plan.test.ts` (6) · `lib/auth-guard.test.ts` (2) · `domain/swap.test.ts` (4) · `lib/dates.test.ts` (2) · `lib/content-disposition.test.ts` (2) · `domain/schedules.test.ts` (7) · `domain/vacation.test.ts` (9) ·
-`domain/week.test.ts` (7) · `domain/ar-holidays.test.ts` (3) · `lib/validation.test.ts` (10) ·
+`domain/week.test.ts` (7) · `domain/ar-holidays.test.ts` (3) · `lib/validation.test.ts` (11) ·
 `lib/money.test.ts` (4) · `lib/server-cache.test.ts` (2) · `lib/services/receipt-data.service.test.ts` (3) ·
-`lib/services/payroll.service.test.ts` (4) · `lib/services/export.service.test.ts` (2) ·
+`lib/services/payroll.service.test.ts` (4) · `lib/services/export.service.test.ts` (2) · `lib/services/backup.service.test.ts` (5) ·
 `lib/services/reports.service.test.ts` (2).
 
 ---
@@ -234,4 +239,5 @@ PostgreSQL (**20 tablas en `public`**, todas con **RLS habilitado** y `REVOKE AL
 | Cambiar la grilla de Asistencia o trueque de francos | `app/(private)/attendance/page.tsx` · `components/forms/swap-rest-days-modal.tsx` · `lib/services/attendance.service.ts`. |
 | Cambiar fórmulas de liquidación o SAC | `domain/payroll.ts` · `lib/services/payroll.service.ts`. |
 | Cambiar reportes proporcionales o CSV/XLSX | `lib/services/reports.service.ts` · `lib/services/export.service.ts` · `app/(private)/reports/page.tsx`. |
+| Cambiar respaldo, restauración o borrado de datos | `lib/services/backup.service.ts` · `actions/backup.actions.ts` · `components/forms/backup-forms.tsx`. |
 | Cambiar paleta, tipografías o componentes UI | `app/globals.css` · `app/layout.tsx` · `components/ui/*` · `components/layout/app-sidebar.tsx`. |
