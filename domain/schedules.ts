@@ -504,6 +504,11 @@ function allocateCentsByWeights(totalCents: bigint, weights: bigint[]): bigint[]
   return neg ? floors.map((v) => -v) : floors;
 }
 
+/** Reparte un importe entre sucursales según sus horas, sin perder centavos. */
+export function splitMoneyByHours(total: string, hours: string[]): string[] {
+  return allocateCentsByWeights(toHundredths(total), hours.map(toHundredths)).map(formatHundredths);
+}
+
 /**
  * Calcula el snapshot `PayrollItemBranchShare[]` garantizando invariantes al centavo:
  * 1) La suma de haberes, descuentos, ajuste y neto entre sucursales = 100% del recibo.

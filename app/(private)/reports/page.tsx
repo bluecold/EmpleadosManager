@@ -10,6 +10,9 @@ import {
 import Link from "next/link";
 
 import { PageMessages } from "@/components/page-messages";
+import { LaborCostCard } from "@/components/reports/labor-cost-card";
+import { LiabilitiesView } from "@/components/reports/liabilities-view";
+import { ReportTabs } from "@/components/reports/report-tabs";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -36,6 +39,7 @@ import { requireAdminPage } from "@/lib/auth-guard";
 import { periodLabel, todayDbDate } from "@/lib/dates";
 import { MONTH_LABELS, PAYMENT_METHOD_LABELS } from "@/lib/labels";
 import { formatARS } from "@/lib/money";
+import { getLaborCostReport } from "@/lib/services/labor-cost.service";
 import {
   extractPendingPayments,
   getLatestPayrollWithItems,
@@ -51,10 +55,32 @@ export const dynamic = "force-dynamic";
 export default async function ReportsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ month?: string; year?: string; saved?: string; error?: string }>;
+  searchParams: Promise<{
+    tab?: string;
+    month?: string;
+    year?: string;
+    saved?: string;
+    error?: string;
+  }>;
 }) {
   await requireAdminPage();
-  const { month: monthParam, year: yearParam, saved, error } = await searchParams;
+  const { tab, month: monthParam, year: yearParam, saved, error } = await searchParams;
+
+  if (tab === "liabilities") {
+    return (
+      <div className="mx-auto max-w-6xl space-y-6">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">Reportes y tesorería</h1>
+          <p className="text-sm text-muted-foreground">
+            Lo que se le debe hoy al personal y el próximo aguinaldo.
+          </p>
+        </div>
+        <ReportTabs current="liabilities" />
+        <LiabilitiesView />
+      </div>
+    );
+  }
+
   const today = todayDbDate();
   const hasExplicitPeriod =
     Boolean(monthParam && /^\d{1,2}$/.test(monthParam)) &&
@@ -95,6 +121,7 @@ export default async function ReportsPage({
     0,
   );
 
+  const laborCost = payroll ? await getLaborCostReport(month, year) : null;
   const branchCosts = payroll ? summarizeBranchCosts(payroll.items) : [];
   const cash = payroll ? summarizeCash(payroll.items) : null;
   const pending = payroll ? extractPendingPayments(payroll.items) : [];
@@ -128,6 +155,8 @@ export default async function ReportsPage({
       </div>
 
       <PageMessages saved={saved} error={error} />
+
+      <ReportTabs current="treasury" />
 
       <Card>
         <CardContent className="flex flex-wrap items-end justify-between gap-3 pt-5">
@@ -238,9 +267,11 @@ export default async function ReportsPage({
             />
           </div>
 
+          {laborCost && <LaborCostCard report={laborCost} month={month} year={year} />}
+
           <Card className="overflow-hidden">
             <CardHeader className="border-b border-border/70 pb-4">
-              <CardTitle className="text-base">Costo laboral por sucursal</CardTitle>
+              <CardTitle className="text-base">Liquidación por sucursal</CardTitle>
               <CardDescription>
                 Según la sucursal de cada ítem al liquidar (incluye ajustes manuales en el neto).
               </CardDescription>

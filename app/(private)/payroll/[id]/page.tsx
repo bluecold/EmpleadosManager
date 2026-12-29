@@ -282,6 +282,20 @@ export default async function PayrollDetailPage({
             ) => {
               if (!isZero(v)) concepts.push({ label, amount: formatARS(v), kind });
             };
+            const itemHaberes = Number(
+              sumMoneyStrings([
+                item.baseAmount,
+                item.hoursAmount,
+                item.holidaysAmount,
+                item.attendanceBonus,
+                item.performanceBonus,
+                item.otherAdditions,
+                item.vacationPlus,
+                item.sacAmount,
+              ]),
+            );
+            const advancesPercent =
+              itemHaberes > 0 ? Math.round((Number(item.advancesDeduction) / itemHaberes) * 100) : 0;
             push(
               "Sueldo base / horas",
               item.payTypeSnapshot === "monthly" ? item.baseAmount : item.hoursAmount,
@@ -294,7 +308,11 @@ export default async function PayrollDetailPage({
             push("SAC (aguinaldo)", item.sacAmount);
             push("Ajuste manual", item.manualAdjustmentAmount);
             push("Faltas injustificadas", item.absencesDeduction, "sub");
-            push("Adelantos", item.advancesDeduction, "sub");
+            push(
+              advancesPercent > 0 ? `Adelantos (${advancesPercent}% de los haberes)` : "Adelantos",
+              item.advancesDeduction,
+              "sub",
+            );
             push("Otros descuentos", item.otherDeductions, "sub");
 
             return (

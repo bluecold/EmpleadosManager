@@ -39,7 +39,7 @@ export function semesterRange(month: number, year: number) {
   return { start, end };
 }
 
-function employedOverlapDays(
+export function employedOverlapDays(
   hireDate: Date,
   terminationDate: Date | null,
   rangeStart: Date,
@@ -52,7 +52,8 @@ function employedOverlapDays(
   return inclusiveDays(start, end);
 }
 
-function grossOfItem(item: {
+/** Remuneración del mes sin SAC: base para la mejor remuneración del semestre. */
+export function grossOfItem(item: {
   baseAmount: Prisma.Decimal;
   hoursAmount: Prisma.Decimal;
   holidaysAmount: Prisma.Decimal;

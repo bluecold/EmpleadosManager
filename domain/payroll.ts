@@ -132,6 +132,17 @@ function formatCents(cents: bigint): string {
   return `${negative ? "-" : ""}${intPart.toString()}.${decPart}`;
 }
 
+/** (mejor/2) × (días/180) = mejor × días / 360; con 180 días → 50% exacto. */
+function sacFromBest(bestCents: bigint, daysEmployedInSemester: number): bigint {
+  const days = Math.min(Math.max(daysEmployedInSemester, 0), 180);
+  return divRoundHalfUp(bestCents * BigInt(days), 360n);
+}
+
+/** SAC para una mejor remuneración dada, con la misma fórmula que la liquidación. */
+export function calculateSac(bestRemuneration: string, daysEmployedInSemester: number): string {
+  return formatCents(sacFromBest(toCents(bestRemuneration), daysEmployedInSemester));
+}
+
 // ── Cálculo ──────────────────────────────────────────────────────────────────
 
 export function calculatePayroll(
@@ -249,9 +260,7 @@ export function calculatePayroll(
       sacMissing = true;
     } else {
       sacBestUsed = formatCents(bestCents);
-      const days = Math.min(Math.max(input.sac.daysEmployedInSemester, 0), 180);
-      // (best/2) × (días/180) = best × días / 360; con 180 días → 50% exacto.
-      sacCents = divRoundHalfUp(bestCents * BigInt(days), 360n);
+      sacCents = sacFromBest(bestCents, input.sac.daysEmployedInSemester);
     }
   }
 

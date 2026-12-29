@@ -345,6 +345,18 @@ export async function addCompensatoryAdjustment(params: {
   return row;
 }
 
+/** Valor en pesos de una hora del saldo: valor hora, o sueldo / (30 × horas habituales). */
+export function compensatoryHourlyRate(emp: {
+  payType: "hourly" | "monthly";
+  baseRate: { toString(): string };
+  defaultHours: { toString(): string } | null;
+}): number {
+  const base = Number(emp.baseRate.toString());
+  return emp.payType === "hourly"
+    ? base
+    : base / (30 * Number(emp.defaultHours?.toString() ?? "7"));
+}
+
 /**
  * Liquida horas acumuladas en el banco pagándolas en pesos a valor hora actual:
  * descuenta del saldo compensatorio y crea un concepto "Otra suma" en Adelantos y bonos.
@@ -374,13 +386,7 @@ export async function liquidateCompensatoryHoursToPay(params: {
     );
   }
 
-  // Valor hora: si es hourly = baseRate; si es monthly = baseRate / (30 * defaultHours || 200)
-  const hourlyRate =
-    emp.payType === "hourly"
-      ? Number(emp.baseRate.toString())
-      : Number(emp.baseRate.toString()) /
-        (30 * Number(emp.defaultHours?.toString() ?? "7"));
-  const amount = roundMoney((hrs * hourlyRate).toFixed(2));
+  const amount = roundMoney((hrs * compensatoryHourlyRate(emp)).toFixed(2));
   const periodMonth = params.date.getUTCMonth() + 1;
   const periodYear = params.date.getUTCFullYear();
 

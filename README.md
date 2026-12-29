@@ -9,7 +9,7 @@ Sistema web moderno de **gestión de personal, planificación mensual de turnos,
 ![Tailwind CSS v4](https://img.shields.io/badge/Tailwind_CSS-v4-0F172A?style=flat-square&logo=tailwindcss)
 ![Prisma](https://img.shields.io/badge/Prisma-6.19-0D6E5B?style=flat-square&logo=prisma)
 ![Supabase](https://img.shields.io/badge/Supabase-Postgres_%2B_Auth_%2B_Storage-0F172A?style=flat-square&logo=supabase)
-![Vitest](https://img.shields.io/badge/Vitest-108_tests-0D6E5B?style=flat-square&logo=vitest)
+![Vitest](https://img.shields.io/badge/Vitest-116_tests-0D6E5B?style=flat-square&logo=vitest)
 
 ---
 
@@ -43,7 +43,7 @@ Sistema web moderno de **gestión de personal, planificación mensual de turnos,
 - **Frontend y Backend:** Next.js 16 (App Router, Server Components, Server Actions, Turbopack), React 19, TypeScript 5.9.
 - **Diseño y UI:** Tailwind CSS v4, tipografías `Plus Jakarta Sans` y `JetBrains Mono` (`tabular-nums`), paleta *Deep Jade & Obsidian Slate*, modales accesibles y notificaciones toast.
 - **Base de datos y Auth:** PostgreSQL en Supabase vía Prisma ORM (`relationJoins` + caché en servidor con invalidación por tags), Supabase Auth (`getClaims()` local) y Supabase Storage privado.
-- **Documentos y Testing:** `@react-pdf/renderer`, `exceljs` y Vitest (`108` tests unitarios en `20` suites).
+- **Documentos y Testing:** `@react-pdf/renderer`, `exceljs` y Vitest (`116` tests unitarios en `22` suites).
 
 ---
 
@@ -89,7 +89,7 @@ npm run db:seed    # opcional: Oficina Central + 3 locales, franjas, 11 empleado
 
 ```bash
 npm run dev        # http://localhost:3000 (Turbopack)
-npm test           # 108 tests unitarios (Vitest)
+npm test           # 116 tests unitarios (Vitest)
 npm run typecheck  # tsc --noEmit
 npm run lint       # eslint .
 ```
@@ -111,7 +111,7 @@ app/
     advances/                Adelantos, bonos y conceptos variables del mes
     performance/             Bono de desempeño de vendedores (ventas sucursal + individuales + operativo)
     payroll/                 Pre-liquidación, cierre inmutable, pagos/anulaciones y recibo PDF
-    reports/                 Costo por sucursal, caja, pendientes y comparativa histórica
+    reports/                 Costo laboral sobre ventas, caja, pendientes, comparativa histórica, pasivos y previsión de SAC
     employees/               Legajos, régimen horario histórico, banco compensatorio y aumentos
     branches/                Sucursales, oficina central y plantillas de turnos
     holidays/                Calendario anual e importador de feriados nacionales AR
